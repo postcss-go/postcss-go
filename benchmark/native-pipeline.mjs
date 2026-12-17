@@ -77,6 +77,7 @@ if (process.argv[2] === '--child') {
     if (result.css !== expected) throw new Error('output mismatch');
   }
   samples.sort((a, b) => a - b);
+  const diagnostics = first.diagnostics ?? first.nativePlan ?? null;
   process.send({
     mode,
     coldMs,
@@ -86,6 +87,23 @@ if (process.argv[2] === '--child') {
     peakRssKiB: process.resourceUsage().maxRSS,
     iterations: count,
     inputBytes: Buffer.byteLength(input),
+    diagnostics: diagnostics
+      ? {
+          visits: diagnostics.visits ?? 0,
+          boundaryCalls: diagnostics.boundaryCalls ?? 0,
+          snapshotReads: diagnostics.snapshotReads ?? 0,
+          snapshotBytes: diagnostics.snapshotBytes ?? 0,
+          jsWrappers: diagnostics.jsWrappers ?? 0,
+          jsCallbacks: diagnostics.jsCallbacks ?? diagnostics.visits ?? 0,
+        }
+      : {
+          visits: 0,
+          boundaryCalls: 0,
+          snapshotReads: 0,
+          snapshotBytes: 0,
+          jsWrappers: 0,
+          jsCallbacks: 0,
+        },
   });
   process.exit(0);
 } else {
@@ -117,7 +135,7 @@ if (process.argv[2] === '--child') {
         cpu: cpus()[0].model,
         fixture: `${rules} rules plus empty siblings and comments; maps off; equivalent fixture-only JS plugins`,
         limitations:
-          'Cold includes the selected engine module loading; one run is not a noise baseline. RSS is process peak, not incremental. No per-boundary/snapshot counters.',
+          'Cold includes the selected engine module loading; one run is not a noise baseline. RSS is process peak, not incremental. Boundary/snapshot counters come from one cold result diagnostics sample, not a repeated noise baseline or 5% gate.',
         results,
       },
       null,

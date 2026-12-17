@@ -390,6 +390,10 @@ function attachHandleDiagnostics(
       reason: owner.diagnostics.planReason,
       hydration: owner.diagnostics.hydration,
       visits: owner.diagnostics.visits,
+      boundaryCalls: owner.diagnostics.boundaryCalls,
+      snapshotReads: owner.diagnostics.snapshotReads,
+      snapshotBytes: owner.diagnostics.snapshotBytes,
+      jsWrappers: owner.wrapperCount(),
     },
   });
 }

@@ -148,6 +148,7 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
           postcssPlugin: plugin.name,
           prepare(result: import('./plugin-runtime.js').PluginResult) {
             owner.flushPatches();
+            owner.recordBoundaryCall();
             const prepared = owner.session.query<{
               id: number;
               events: string[];
@@ -163,6 +164,7 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
                 owner.flushPatches();
                 const id = owner.handleId(node.proxyOf ?? node);
                 if (id === undefined) throw new Error('native hook received a foreign node');
+                owner.recordBoundaryCall();
                 const output = owner.session.query<{
                   changed?: number[];
                   messages?: ProcessingMessage[];
@@ -226,6 +228,12 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
               ? p.name
               : ((p as { postcssPlugin?: string }).postcssPlugin ?? '<js>'),
           ),
+        visits: owner.diagnostics.visits,
+        boundaryCalls: owner.diagnostics.boundaryCalls,
+        snapshotReads: owner.diagnostics.snapshotReads,
+        snapshotBytes: owner.diagnostics.snapshotBytes,
+        jsWrappers: owner.wrapperCount(),
+        jsCallbacks: owner.diagnostics.visits,
       },
     };
   } catch (error) {
@@ -233,6 +241,7 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
   } finally {
     for (const id of instances) {
       try {
+        owner.recordBoundaryCall();
         owner.session.query(owner.session.rootHandle, 'nativePlugin', { action: 'release', id });
       } catch {
         /* session cleanup below */
@@ -308,7 +317,16 @@ function decodeBulkResult(options: NativeProcessOptions, payload: string): CssOu
     map: result.map,
     mapFile: result.mapFile,
     messages: result.messages ?? [],
-    diagnostics: result.diagnostics,
+    diagnostics: {
+      ...result.diagnostics,
+      // CSS-only native never materializes a JS AST or runs JS plugin callbacks.
+      visits: 0,
+      boundaryCalls: 0,
+      snapshotReads: 0,
+      snapshotBytes: 0,
+      jsWrappers: 0,
+      jsCallbacks: 0,
+    },
   };
 }
 

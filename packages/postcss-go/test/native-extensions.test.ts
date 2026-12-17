@@ -35,6 +35,10 @@ test.each([
   '.a { .b { .c { color:red } } }',
   '.a { &[title="&"] { color:red } }',
   '.a,.b { & + & {color:red} }',
+  // Broader real-project shaped fixtures (still within the documented nesting subset).
+  '.card { padding:1rem; &__title { font-weight:700 } &:is(:hover,:focus) { outline:1px solid } }',
+  '@media (min-width: 40em) { .stack { gap:1rem; > .item + .item { margin-top:0.5rem } } }',
+  '.btn { color:red; @supports (display: grid) { &--grid { display:grid } } }',
 ])('native nested matches postcss-nested 8.0.1 structure: %s', async (css) => {
   const upstream = await postcss([nested()]).process(css, { from: undefined });
   const native = await processNative(css, { plugins: [nativePlugin('@postcss-go/nested')] });
@@ -46,8 +50,10 @@ test('native imports preserve conditions, transitive dependencies and input sour
   try {
     writeFileSync(join(dir, 'child.css'), '@import "leaf.css"; .child {color:blue}');
     writeFileSync(join(dir, 'leaf.css'), '.leaf {color:red}');
+    writeFileSync(join(dir, 'theme.css'), '.theme {color:green}');
+    writeFileSync(join(dir, 'components.css'), '@import "theme.css"; .comp {display:block}');
     const css =
-      '@import "child.css" layer(theme) supports(display: grid) screen; .main{color:black}';
+      '@import "child.css" layer(theme) supports(display: grid) screen; @import "components.css"; .main{color:black}';
     const opts = {
       from: join(dir, 'main.css'),
       to: join(dir, 'out.css'),
@@ -62,9 +68,11 @@ test('native imports preserve conditions, transitive dependencies and input sour
     expect(result.messages.map((m) => m.file)).toEqual([
       join(dir, 'child.css'),
       join(dir, 'leaf.css'),
+      join(dir, 'components.css'),
+      join(dir, 'theme.css'),
     ]);
     expect(JSON.parse(result.map!).sources).toEqual(
-      expect.arrayContaining(['main.css', 'child.css', 'leaf.css']),
+      expect.arrayContaining(['main.css', 'child.css', 'leaf.css', 'components.css', 'theme.css']),
     );
     const staged = await processPipeline(css, {
       ...opts,

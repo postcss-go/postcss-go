@@ -181,14 +181,17 @@ this plugin; they do not attempt to emulate a filesystem.
 Relevant new tests:
 
 - `pkg/api/tracked_test.go`: tracked revisits, same-value writes, filtered
-  listeners and cancellation.
+  listeners, cancellation and insert/delete/replace differential corpus.
 - `internal/asthandle/native_plugins_test.go`: dirty journal, newly interned
   children, clone isolation and session cleanup.
 - `packages/postcss-go/test/native-pipeline.test.ts`: mixed ordering, retained
-  identity, async JS, preflight validation and no retry.
+  identity, async JS, preflight validation, no retry, mixed permutation corpus
+  and boundary/snapshot diagnostics (including CSS-only zero-JS proof).
 - `packages/postcss-go/test/native-extensions.test.ts`: fixed-version nesting
-  and conditional import comparison, dependency/maps, message ordering and
-  syntax errors.
+  and conditional import comparison, broader nested/import fixtures,
+  dependency/maps, message ordering and syntax errors.
+- `pkg/csssyntax/syntax_test.go`: lossless foundation corpus for tokens, list
+  split and nesting (not a full semantic selector/value parser).
 - WASM integration tests and the three loader suites cover their new entries.
 
 Run `pnpm check:all` for the repository gate. It includes a network-dependent
@@ -196,9 +199,10 @@ upstream snapshot check. A failed download does not prove snapshot equality.
 
 `node benchmark/native-pipeline.mjs` compares upstream JS, Go with JS plugins,
 native, staged and compat on identical CSS. Each mode runs in a fresh process
-and verifies exact output. It reports cold time, warm p50/p95, CPU and process
-peak RSS. The JS plugins in this fixture are explicitly equivalent only for
-that fixture; this is not a broad ecosystem or performance claim. Detailed
-boundary/snapshot counters and a repeated noise baseline remain unqualified.
+and verifies exact output. It reports cold time, warm p50/p95, CPU, process
+peak RSS and cold-result boundary/snapshot counters. The JS plugins in this
+fixture are explicitly equivalent only for that fixture; this is not a broad
+ecosystem or performance claim. A repeated noise baseline and 5% regression
+gate remain unqualified.
 
 Latest gate results and the measured sample: [validation record](native-plugin-validation.md).

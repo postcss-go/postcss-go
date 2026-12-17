@@ -29,6 +29,18 @@ export interface ProcessingMessage {
 export interface ExecutionDiagnostics {
   mode: string;
   plugins: string[];
+  /** JS plugin visitor callbacks observed during this run (0 for CSS-only native). */
+  visits?: number;
+  /** Native prepare/invoke/release and patch flushes across the handle boundary. */
+  boundaryCalls?: number;
+  /** Go→JS snapshot page reads (0 for CSS-only native). */
+  snapshotReads?: number;
+  /** UTF-16 code units transferred in snapshot payloads (0 for CSS-only native). */
+  snapshotBytes?: number;
+  /** JS AST wrappers created for this session (0 for CSS-only native). */
+  jsWrappers?: number;
+  /** JS plugin callbacks that ran (0 for CSS-only native). */
+  jsCallbacks?: number;
 }
 
 /** CSS-only native result. There is no root and no JS AST. */

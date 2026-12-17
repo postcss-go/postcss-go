@@ -27,7 +27,9 @@ Command: `node benchmark/native-pipeline.mjs` after the repository gates.
 Apple M1 Max, macOS arm64; Node 24.21.0; Go 1.26.3. Input: 1,180 bytes,
 30 populated rules, empty siblings and comments; maps off. Five warmups and
 30 measured iterations per mode, each in a separate process. The script checks
-exact CSS equality before and during measurement.
+exact CSS equality before and during measurement. Cold-result diagnostics now
+also report visits, boundaryCalls, snapshotReads, snapshotBytes, jsWrappers and
+jsCallbacks (zeros for CSS-only native).
 
 | Mode       | Cold ms | Warm p50 ms | Warm p95 ms | Peak RSS MiB | Measured-loop CPU ms |
 | ---------- | ------: | ----------: | ----------: | -----------: | -------------------: |
@@ -44,22 +46,36 @@ The comparison uses two fixture-specific JS plugins, not the entire upstream
 packages' option space. Larger inputs can be selected with
 `NATIVE_BENCH_RULES`; iteration count uses `NATIVE_BENCH_ITERATIONS`.
 
-This is a reproducible smoke benchmark, not an accepted noise baseline or a
-release speedup claim. An earlier run during test/build load measured native
-p50 0.919 ms and upstream p50 0.221 ms, reversing the ordering of the later
-sample. Mixed execution remains much slower than upstream on this fixture.
-The default JS path is not changed. Profile the bridge and session work before
-considering default replacement or the optional M7 optimizations.
+This is a reproducible smoke benchmark with one-shot boundary/snapshot counters,
+not an accepted noise baseline or a release speedup claim. An earlier run during
+test/build load measured native p50 0.919 ms and upstream p50 0.221 ms,
+reversing the ordering of the later sample. Mixed execution remains much slower
+than upstream on this fixture. The default JS path is not changed. Profile the
+bridge and session work before considering default replacement or the optional
+M7 optimizations.
+
+## Newly closed qualification
+
+- Mixed plugin permutation differential corpus for native / staged / compat
+  (`packages/postcss-go/test/native-pipeline.test.ts`), plus tracked insert /
+  delete / replace / same-value cases (`pkg/api/tracked_test.go`).
+- Broader nesting and multi-import fixtures within the documented subset
+  (`packages/postcss-go/test/native-extensions.test.ts`); lossless
+  selector/value foundation corpus (`pkg/csssyntax/syntax_test.go`).
+- Boundary/snapshot counters on pipeline diagnostics and the native CSS-only
+  zero-JS proof; benchmark emits the cold-result sample.
 
 ## Remaining qualification
 
-- Full tracked mutation and mixed plugin permutation differential corpus.
-- Full selector/value semantic parsing and broader real-project nested/import fixtures;
-  current namespaced subsets and differences are documented explicitly.
-- Actual execution of all platform artifacts and browser-engine release smoke tests.
-- Repeated performance/noise baseline, maps/batch/import workloads, Go allocation/GC
-  and boundary/snapshot counters. The current sample does not establish the proposed
-  5% regression gate.
+- Full selector/value semantic parsing beyond the lossless foundation, and
+  still-broader real-project nested/import fixtures outside the namespaced
+  subset differences already documented.
+- Actual execution of all platform artifacts and browser-engine release smoke
+  tests.
+- Repeated performance/noise baseline, maps/batch/import workloads, Go
+  allocation/GC counters, and a validated 5% regression gate. One-shot
+  boundary/snapshot samples do not establish that gate.
 
-These open items mean M2–M6 are implemented in their documented initial scope,
-but not every exit condition in the full specification is signed off.
+These open items mean M2–M6 remain implemented in their documented initial
+scope; platform/browser smoke and the noise-gated performance claim are still
+unsigned.
