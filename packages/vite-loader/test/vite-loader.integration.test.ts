@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
+import { nativePlugin, CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
 import { afterEach, expect, test } from 'vitest';
 import { build, createLogger, type Logger, type Plugin, type ResolvedConfig } from 'vite';
 
@@ -502,4 +502,25 @@ test('package stays free of postcss and postcss-loader', () => {
     expect(section?.postcss).toBeUndefined();
     expect(section?.['postcss-loader']).toBeUndefined();
   }
+});
+
+test('native pipeline exposes import watch dependencies and maps', async () => {
+  const directory = createProject();
+  writeFileSync(resolve(directory, 'child.css'), '/*gone*/.child{color:red}');
+  const result = await transformCss(
+    {
+      postcssOptions: { config: false },
+      pipeline: {
+        mode: 'native',
+        plugins: [nativePlugin('@postcss-go/import'), nativePlugin('@postcss-go/discard-comments')],
+      },
+    },
+    '@import "./child.css";',
+    resolve(directory, 'input.css'),
+  );
+  expect(result.thrown).toBeUndefined();
+  expect(result.result?.code).toContain('.child');
+  expect(result.result?.code).not.toContain('gone');
+  expect(result.watched.some((file) => file.endsWith('/child.css'))).toBe(true);
+  expect(result.result?.map).toBeTruthy();
 });

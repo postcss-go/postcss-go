@@ -3,6 +3,8 @@ import path from 'node:path';
 import postcssGo, {
   CssSyntaxError,
   loadConfig,
+  processPipeline,
+  type PipelineOptions,
   type AcceptedPlugin,
   type ProcessFileOptions,
   type ResultMessage,
@@ -27,6 +29,8 @@ export interface PostcssGoLoaderProcessOptions extends ProcessFileOptions {
 }
 
 export interface PostcssGoLoaderOptions {
+  /** Explicit native/staged/compat plan; cannot be combined with config plugins. */
+  pipeline?: PipelineOptions;
   /** Enable source-map output. Defaults to Rspack's loader source-map setting. */
   sourceMap?: boolean;
   /** Processing options or a per-resource options factory. */
@@ -74,14 +78,40 @@ async function runLoader(
 ): Promise<{
   css: string;
   map: SourceMapJson | undefined;
-  meta: { ast: { type: string; version: string; root: unknown } };
+  meta: { ast: { type: string; version: string; root: unknown } } | undefined;
 }> {
   const loaderOptions = loaderContext.getOptions();
   const configured = await resolveLoaderOptions(loaderContext, loaderOptions);
-  const { plugins, processOptions } = await resolveProcessConfiguration(loaderContext, configured);
+  const {
+    plugins,
+    processOptions,
+    pipeline: configPipeline,
+  } = await resolveProcessConfiguration(loaderContext, configured);
   const useSourceMap = loaderOptions.sourceMap ?? loaderContext.sourceMap ?? false;
   const resourceContext = resolveResourceContext(loaderContext);
   configureSourceMap(processOptions, useSourceMap, sourceMap, resourceContext);
+
+  const pipeline = loaderOptions.pipeline ?? configPipeline;
+  if (pipeline) {
+    if (plugins.length)
+      throw new Error('pipeline cannot be combined with postcssOptions/config plugins');
+    const output = await processPipeline(String(content), {
+      ...pipeline,
+      from: processOptions.from,
+      to: processOptions.to,
+      map: processOptions.map,
+    } as PipelineOptions);
+    for (const message of output.messages)
+      if (message.type === 'warning')
+        loaderContext.emitWarning(new Error(message.text ?? 'native plugin warning'));
+    emitMessages(loaderContext, output.messages as ResultMessage[]);
+    const map = output.map ? (JSON.parse(output.map) as SourceMapJson) : undefined;
+    return {
+      css: output.css,
+      map: map && useSourceMap ? normalizeOutputSourceMap(map, resourceContext) : undefined,
+      meta: undefined,
+    };
+  }
 
   const result = await postcssGo(plugins).process(String(content), processOptions);
   emitWarnings(loaderContext, result.warnings());
@@ -125,7 +155,11 @@ async function resolveLoaderOptions(
 async function resolveProcessConfiguration(
   loaderContext: LoaderContext<PostcssGoLoaderOptions>,
   configured: PostcssGoLoaderProcessOptions,
-): Promise<{ plugins: AcceptedPlugin[]; processOptions: ProcessFileOptions }> {
+): Promise<{
+  plugins: AcceptedPlugin[];
+  processOptions: ProcessFileOptions;
+  pipeline?: PipelineOptions;
+}> {
   const { config = true, plugins: directPlugins = [], ...directOptions } = configured;
   if (!Array.isArray(directPlugins)) {
     throw new TypeError(
@@ -135,6 +169,7 @@ async function resolveProcessConfiguration(
 
   let configPlugins: AcceptedPlugin[] = [];
   let configOptions: ProcessFileOptions = {};
+  let configPipeline: PipelineOptions | undefined;
 
   if (config !== false) {
     const resourceDir = path.dirname(loaderContext.resourcePath);
@@ -162,6 +197,7 @@ async function resolveProcessConfiguration(
       loaderContext.addDependency(loaded.file);
       configPlugins = loaded.plugins;
       configOptions = loaded.options;
+      configPipeline = loaded.pipeline;
     }
   }
 
@@ -179,6 +215,7 @@ async function resolveProcessConfiguration(
   }
 
   return {
+    pipeline: configPipeline,
     plugins: configPlugins.length === 0 ? directPlugins : [...configPlugins, ...directPlugins],
     processOptions,
   };
@@ -284,7 +321,7 @@ function emitMessages(
   loaderContext: LoaderContext<PostcssGoLoaderOptions>,
   messages: ResultMessage[],
 ): void {
-  for (const message of messages) {
+  for (let message of messages) {
     switch (message.type) {
       case 'dependency':
         if (typeof message.file === 'string') loaderContext.addDependency(message.file);
@@ -302,6 +339,8 @@ function emitMessages(
         if (typeof message.dir === 'string') loaderContext.addContextDependency(message.dir);
         break;
       case 'asset':
+        if (message.encoding === 'base64' && typeof message.content === 'string')
+          message = { ...message, content: Buffer.from(message.content, 'base64') };
         if (
           typeof message.file === 'string' &&
           (typeof message.content === 'string' || Buffer.isBuffer(message.content))
