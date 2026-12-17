@@ -78,6 +78,9 @@ type Container interface {
 }
 
 type BaseNode struct {
+	mutationObserver func()
+	clean            bool
+	revision         uint64
 	parent           Container
 	rng              SourceRange
 	src              sourcemap.Location
@@ -116,7 +119,11 @@ func (n *BaseNode) Parent() Container {
 }
 
 func (n *BaseNode) SetParent(parent Container) {
-	n.parent = parent
+	if n.parent != parent {
+		n.MarkDirty()
+		n.parent = parent
+		n.MarkDirty()
+	}
 }
 
 func (n *BaseNode) Range() SourceRange {

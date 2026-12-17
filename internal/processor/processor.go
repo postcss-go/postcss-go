@@ -1,6 +1,7 @@
 package processor
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -21,19 +22,20 @@ import (
 )
 
 type Options struct {
-	From                string `json:"from,omitempty"`
-	To                  string `json:"to,omitempty"`
-	Map                 bool   `json:"map,omitempty"`
-	MapAuto             bool   `json:"mapAuto,omitempty"`
-	MapFile             string `json:"mapFile,omitempty"`
-	PreviousMap         string `json:"previousMap,omitempty"`
-	PreviousMapPath     string `json:"previousMapPath,omitempty"`
-	PreviousMapURL      string `json:"previousMapUrl,omitempty"`
-	PreviousMapDisabled bool   `json:"previousMapDisabled,omitempty"`
-	SourceMapFrom       string `json:"sourceMapFrom,omitempty"`
-	SourcesContent      *bool  `json:"sourcesContent,omitempty"`
-	Absolute            bool   `json:"absolute,omitempty"`
-	PreserveAnnotation  bool   `json:"preserveAnnotation,omitempty"`
+	Context             context.Context `json:"-"`
+	From                string          `json:"from,omitempty"`
+	To                  string          `json:"to,omitempty"`
+	Map                 bool            `json:"map,omitempty"`
+	MapAuto             bool            `json:"mapAuto,omitempty"`
+	MapFile             string          `json:"mapFile,omitempty"`
+	PreviousMap         string          `json:"previousMap,omitempty"`
+	PreviousMapPath     string          `json:"previousMapPath,omitempty"`
+	PreviousMapURL      string          `json:"previousMapUrl,omitempty"`
+	PreviousMapDisabled bool            `json:"previousMapDisabled,omitempty"`
+	SourceMapFrom       string          `json:"sourceMapFrom,omitempty"`
+	SourcesContent      *bool           `json:"sourcesContent,omitempty"`
+	Absolute            bool            `json:"absolute,omitempty"`
+	PreserveAnnotation  bool            `json:"preserveAnnotation,omitempty"`
 	// MapInline is a pointer so JSON/bridge callers can distinguish unset (nil)
 	// from explicit false. Bare Map:true with no output-mode flags defaults to inline.
 	MapInline             *bool  `json:"mapInline,omitempty"`
@@ -69,6 +71,7 @@ type Visitor struct {
 }
 
 type Plugin struct {
+	Tracked bool // Opt in to mutation-driven revisits. Legacy direct-field plugins retain single traversal.
 	Name    string
 	Prepare func(*result.Result) Visitor
 	Visitor
@@ -112,11 +115,52 @@ func (p *Processor) Process(css string, optsList ...Options) (*result.Result, er
 	if err != nil {
 		return nil, err
 	}
+	return p.finish(root, opts, mapEnabled)
+}
+
+// ProcessRoot runs the plugin lifecycle and stringifier on an existing root.
+// It does not parse CSS again and does not drop input, source, or raws already
+// stored on the tree.
+func (p *Processor) ProcessRoot(root *ast.Root, optsList ...Options) (*result.Result, error) {
+	if root == nil {
+		return nil, fmt.Errorf("process root is nil")
+	}
+	var opts Options
+	if len(optsList) > 0 {
+		opts = optsList[0]
+	}
+	applyBareMapDefaults(&opts)
+	var css string
+	hasPreviousMap := false
+	if source := root.Source(); source != nil && source.Input != nil {
+		css = source.Input.CSS
+		hasPreviousMap = source.Input.HasSourceMap()
+	}
+	// Existing nodes already own their input mappings. MapAuto only enables
+	// output when there is a previous map, just as it does for Process(css).
+	mapEnabled := opts.Map || (opts.MapAuto && hasPreviousMap)
+	previous := ""
+	if hasPreviousMap {
+		previous = "present"
+	}
+	resolveMapOutputMode(&opts, css, previous)
+	return p.finish(root, opts, mapEnabled)
+}
+
+func (p *Processor) finish(root *ast.Root, opts Options, mapEnabled bool) (*result.Result, error) {
 	res := &result.Result{Root: root}
+	res.Context = opts.Context
+	if err := res.CheckContext(); err != nil {
+		return nil, err
+	}
 
 	visitors := make([]Plugin, 0, len(p.plugins))
 	for _, plugin := range p.plugins {
 		active := plugin
+		if err := res.CheckContext(); err != nil {
+			return nil, err
+		}
+		res.LastPlugin = plugin.Name
 		if plugin.Prepare != nil {
 			active.Visitor = mergeVisitors(plugin.Visitor, plugin.Prepare(res))
 		}
@@ -124,6 +168,9 @@ func (p *Processor) Process(css string, optsList ...Options) (*result.Result, er
 	}
 
 	for _, plugin := range visitors {
+		if err := res.CheckContext(); err != nil {
+			return nil, err
+		}
 		res.LastPlugin = plugin.Name
 		if plugin.Once != nil {
 			if err := plugin.Once(root, res); err != nil {
@@ -132,11 +179,32 @@ func (p *Processor) Process(css string, optsList ...Options) (*result.Result, er
 		}
 	}
 
-	if err := walk(root, res, visitors); err != nil {
-		return nil, err
+	// Every new processor invocation starts with a fresh traversal.
+	_ = ast.Walk(root, func(n ast.Node) error { ast.MarkDirty(n); return nil })
+	tracked := false
+	for _, p := range visitors {
+		tracked = tracked || p.Tracked
+	}
+	for !root.IsClean() {
+		if err := res.CheckContext(); err != nil {
+			return nil, err
+		}
+		visit := walk
+		if tracked {
+			visit = walkTracked
+		}
+		if err := visit(root, res, visitors); err != nil {
+			return nil, err
+		}
+		if !tracked {
+			break
+		}
 	}
 
 	for _, plugin := range visitors {
+		if err := res.CheckContext(); err != nil {
+			return nil, err
+		}
 		res.LastPlugin = plugin.Name
 		if plugin.OnceExit != nil {
 			if err := plugin.OnceExit(root, res); err != nil {
@@ -489,6 +557,10 @@ func readPreviousMapFile(filename string) ([]byte, error) {
 }
 
 func walk(node ast.Node, res *result.Result, plugins []Plugin) error {
+	if err := res.CheckContext(); err != nil {
+		return err
+	}
+	ast.MarkClean(node)
 	for _, plugin := range plugins {
 		res.LastPlugin = plugin.Name
 		if err := dispatchEnter(plugin, node, res); err != nil {
@@ -501,7 +573,11 @@ func walk(node ast.Node, res *result.Result, plugins []Plugin) error {
 
 	container, ok := node.(ast.Container)
 	if ok {
+		ast.MarkClean(node)
 		if err := ast.Each(container, func(child ast.Node, _ int) error {
+			if ast.IsClean(child) {
+				return nil
+			}
 			return walk(child, res, plugins)
 		}); err != nil {
 			return err
@@ -692,3 +768,6 @@ func dispatchExit(plugin Plugin, node ast.Node, res *result.Result) error {
 	}
 	return nil
 }
+
+// MergeVisitors applies Prepare overrides with the same merge policy as Process.
+func MergeVisitors(base, prepared Visitor) Visitor { return mergeVisitors(base, prepared) }
