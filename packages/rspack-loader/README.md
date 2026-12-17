@@ -56,3 +56,27 @@ dependency, context dependency, missing dependency, build dependency, and
 asset messages to Rspack. Custom parsers, syntax implementations,
 stringifiers, and `LazyResult` remain outside the postcss-go compatibility
 boundary.
+
+## Native and mixed pipelines
+
+The top-level loader/plugin option `pipeline` accepts `PipelineOptions` from
+`@postcss-go/core`. It also reads `pipeline` from the discovered PostCSS config.
+An explicit top-level pipeline takes precedence. Do not combine a pipeline with
+an ordinary `plugins` list.
+
+```ts
+import { nativePlugin } from '@postcss-go/core';
+
+const options = {
+  pipeline: {
+    mode: 'native',
+    plugins: [nativePlugin('@postcss-go/import'), nativePlugin('@postcss-go/discard-comments')],
+  },
+};
+```
+
+The loader owns `from`, `to`, and source-map options. Dependency messages feed
+the build tool's watch graph; binary assets are decoded before emission. This
+CSS-only path does not return AST metadata. `staged` and `compat` are explicit
+alternatives for including JS plugins; they never automatically replace an
+existing plugin chain.

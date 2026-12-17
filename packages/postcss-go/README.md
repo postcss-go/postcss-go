@@ -19,6 +19,37 @@ A compatible `@postcss-go/native-*` platform package is required at runtime.
 Missing native artifacts are reported as backend-unavailable errors; there is
 no child-process transport fallback.
 
+## Go-native plugins
+
+The CSS-only native API runs compiled Go plugins without constructing a JS AST:
+
+```ts
+import { nativePlugin, processNative } from '@postcss-go/core';
+
+const result = await processNative('/* drop */ a { color: red } b {}', {
+  plugins: [
+    nativePlugin('@postcss-go/discard-comments'),
+    nativePlugin('@postcss-go/discard-empty'),
+  ],
+});
+console.log(result.css);
+```
+
+`processNativeSync` is the synchronous counterpart. Results contain CSS, optional
+maps, messages, and plan diagnostics; they do not contain `root`. Plugin options
+are immutable JSON snapshots. Unknown plugins/options and version mismatches
+fail before plugin execution. Custom syntax is not accepted by this API.
+
+The builtins are namespaced implementations with documented differences, not
+automatic replacements for similarly named npm plugins. JS plugins continue to
+use the existing Processor API. `processPipeline` also accepts opt-in `staged` and `compat` modes. Stages
+share one Go AST; compat runs native hooks within the JS visitor lifecycle.
+See [the execution guide](../../docs/native-plugins.md) for examples and the
+supported plugin subsets.
+
+See the [native plugin reference](https://github.com/postcss-go/postcss-go/blob/main/docs/native-plugins.md)
+for options, versions, and compatibility limits.
+
 ## CLI
 
 ```bash

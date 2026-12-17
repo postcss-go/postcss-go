@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
-import { CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
+import { nativePlugin, CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
 import { afterEach, expect, test } from 'vitest';
 
 import loader, { type PostcssGoLoaderOptions } from '../src/index.js';
@@ -494,4 +494,25 @@ test('falls back to NODE_ENV when loader mode is unset', async () => {
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;
   }
+});
+
+test('native pipeline emits import dependencies and maps without AST metadata', async () => {
+  const directory = createProject();
+  writeFileSync(resolve(directory, 'child.css'), '/*gone*/.child{color:red}');
+  const context = createContext(directory, {
+    postcssOptions: { config: false },
+    pipeline: {
+      mode: 'native',
+      plugins: [nativePlugin('@postcss-go/import'), nativePlugin('@postcss-go/discard-comments')],
+    },
+  });
+  const result = await runLoader(context, '@import "./child.css";');
+  expect(result.error).toBeNull();
+  expect(result.css).toContain('.child');
+  expect(result.css).not.toContain('gone');
+  expect(context.dependencies.some((file) => basename(file) === 'child.css')).toBe(true);
+  expect(result.map?.sources).toEqual(
+    expect.arrayContaining([expect.stringMatching(/[/\\]child\.css$/)]),
+  );
+  expect(result.meta).toBeUndefined();
 });

@@ -1,3 +1,4 @@
+import { processPipeline, type PipelineOptions } from './native-plugins.js';
 import {
   applyMapAnnotationAsync,
   type MapOptions,
@@ -14,6 +15,7 @@ import type { ProcessOptions } from './types.js';
 import { hasUnsupportedSyntax } from './syntax-options.js';
 
 export interface CliConfig {
+  pipeline?: PipelineOptions;
   options?: ProcessFileOptions;
   map?: boolean | MapOptions;
   /** Instantiated plugins only. Object module→options maps belong in `loadConfig`. */
@@ -97,6 +99,23 @@ export async function processWithGoEngine(
   const run = async (): Promise<CliProcessResult> => {
     const inputCss = typeof css === 'string' ? css : css.toString('utf8');
 
+    if (config?.pipeline) {
+      if (hasPlugins(config.plugins))
+        throw new Error('pipeline cannot be combined with config plugins');
+      const output = await processPipeline(inputCss, {
+        ...config.pipeline,
+        from: options.from,
+        to: options.to,
+        map: options.map,
+      } as PipelineOptions);
+      return toCliResult(
+        output.css,
+        output.map,
+        output.mapFile,
+        output.messages as CliMessage[],
+        engine.backend,
+      );
+    }
     // Match Processor.process: plugins finalize CSS and maps via stringifyResult.
     if (hasPlugins(config?.plugins)) {
       const pluginResult = await dispatchProcess(

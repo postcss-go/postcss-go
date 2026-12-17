@@ -78,6 +78,9 @@ type Container interface {
 }
 
 type BaseNode struct {
+	mutationObserver func()
+	clean            bool
+	revision         uint64
 	parent           Container
 	rng              SourceRange
 	src              sourcemap.Location
@@ -116,7 +119,18 @@ func (n *BaseNode) Parent() Container {
 }
 
 func (n *BaseNode) SetParent(parent Container) {
+	if n.parent == parent {
+		return
+	}
+	// Keep the parser/default path free of dirty propagation. Handle sessions
+	// install a mutationObserver; tracked NodeView helpers call MarkDirty.
+	if n.mutationObserver != nil && n.parent != nil {
+		n.MarkDirty()
+	}
 	n.parent = parent
+	if n.mutationObserver != nil {
+		n.MarkDirty()
+	}
 }
 
 func (n *BaseNode) Range() SourceRange {

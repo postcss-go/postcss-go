@@ -1,6 +1,6 @@
 type WasmRequest = {
   id: number;
-  method: 'parse' | 'process' | 'noWork' | 'stringify';
+  method: 'parse' | 'process' | 'noWork' | 'stringify' | 'native';
   params: unknown;
 };
 
@@ -70,27 +70,35 @@ async function handleRequest(request: WasmRequest): Promise<void> {
     scope.postMessage({
       id: request.id,
       result:
-        request.method === 'stringify'
+        request.method === 'native'
           ? {
               css: response.css ?? '',
               map: response.map,
-              ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+              mapFile: response.mapFile,
+              messages: response.nativeMessages ?? [],
+              diagnostics: response.diagnostics,
             }
-          : request.method === 'parse'
-            ? { root: response.root }
-            : request.method === 'noWork'
-              ? {
-                  css: response.css ?? '',
-                  map: response.map,
-                  ...(response.mapFile ? { mapFile: response.mapFile } : {}),
-                }
-              : {
-                  css: response.css ?? '',
-                  map: response.map,
-                  ...(response.mapFile ? { mapFile: response.mapFile } : {}),
-                  root: response.root,
-                  messages: response.messages ?? [],
-                },
+          : request.method === 'stringify'
+            ? {
+                css: response.css ?? '',
+                map: response.map,
+                ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+              }
+            : request.method === 'parse'
+              ? { root: response.root }
+              : request.method === 'noWork'
+                ? {
+                    css: response.css ?? '',
+                    map: response.map,
+                    ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+                  }
+                : {
+                    css: response.css ?? '',
+                    map: response.map,
+                    ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+                    root: response.root,
+                    messages: response.messages ?? [],
+                  },
     });
   } catch (error) {
     scope.postMessage({

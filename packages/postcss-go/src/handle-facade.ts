@@ -210,6 +210,12 @@ export type HandleDiagnostics = {
   hydration: boolean;
   visits: number;
   runtime?: string;
+  /** Native plugin prepare/invoke/release and patch flushes across the handle boundary. */
+  boundaryCalls: number;
+  /** How many Go→JS snapshot page reads ran for this session. */
+  snapshotReads: number;
+  /** Total UTF-16 code units transferred in snapshot payloads. */
+  snapshotBytes: number;
 };
 
 /** The session that owns a wrapper, or undefined for a detached TypeScript node. */
@@ -226,6 +232,9 @@ export class SessionOwner {
     planReason: '',
     hydration: false,
     visits: 0,
+    boundaryCalls: 0,
+    snapshotReads: 0,
+    snapshotBytes: 0,
   };
   private readonly bridge: HandleBridge;
   private readonly snapshots = new Map<number, Snapshot>();
@@ -263,7 +272,9 @@ export class SessionOwner {
         sourceMapUrl: previous?.mapFile,
       });
       for (const ids of this.session.nodeBatches()) {
-        const rows = JSON.parse(this.session.readSnapshots(ids)) as Snapshot[];
+        const payload = this.session.readSnapshots(ids);
+        this.recordSnapshotRead(payload);
+        const rows = JSON.parse(payload) as Snapshot[];
         if (!Array.isArray(rows) || rows.length !== ids.length)
           throw new Error('invalid snapshot page');
         for (let i = 0; i < rows.length; i++) {
@@ -318,6 +329,30 @@ export class SessionOwner {
     return this.node(this.materialize(input));
   }
 
+  /** Refresh nodes changed by a native whole-tree hook, preserving wrappers. */
+  refreshNative(ids: number[]): void {
+    this.diagnostics.boundaryCalls += 1;
+    for (const id of ids) this.ensureSnapshot(id);
+    this.invalidate(...ids);
+    for (const id of ids) Node.prototype.markDirty.call(this.node(id));
+  }
+
+  /** Record one Go→JS snapshot payload for A20 boundary/snapshot counters. */
+  recordSnapshotRead(payload: string): void {
+    this.diagnostics.snapshotReads += 1;
+    this.diagnostics.snapshotBytes += payload.length;
+  }
+
+  /** Count a native prepare/invoke/release or equivalent handle boundary call. */
+  recordBoundaryCall(count = 1): void {
+    this.diagnostics.boundaryCalls += count;
+  }
+
+  /** How many JS AST wrappers are currently cached for this session. */
+  wrapperCount(): number {
+    return this.wrappers.size;
+  }
+
   close(): void {
     this.session.close();
   }
@@ -331,6 +366,7 @@ export class SessionOwner {
   /** Flush one ordered, mixed-field patch transaction for the current callback. */
   flushPatches(): void {
     if (this.pending.length === 0) return;
+    this.diagnostics.boundaryCalls += 1;
     const patches = this.pending;
     this.pending = [];
     const handles = new Uint32Array(patches.length);
@@ -1505,7 +1541,9 @@ export class SessionOwner {
         batch.push(next);
       }
       if (!batch.length) continue;
-      const rows = JSON.parse(this.session.readSnapshots(Uint32Array.from(batch))) as Snapshot[];
+      const payload = this.session.readSnapshots(Uint32Array.from(batch));
+      this.recordSnapshotRead(payload);
+      const rows = JSON.parse(payload) as Snapshot[];
       for (const row of rows) {
         this.snapshots.set(row.id, row);
         this.childrenCache.delete(row.id);
@@ -1656,7 +1694,9 @@ export class SessionOwner {
       this.rawsCache.delete(id);
       if (this.mutableStructure && this.snapshots.has(id)) {
         try {
-          const rows = JSON.parse(this.session.readSnapshots(Uint32Array.from([id]))) as Snapshot[];
+          const payload = this.session.readSnapshots(Uint32Array.from([id]));
+          this.recordSnapshotRead(payload);
+          const rows = JSON.parse(payload) as Snapshot[];
           const row = rows[0];
           if (row) {
             const existing = this.snapshots.get(id);
@@ -1668,9 +1708,9 @@ export class SessionOwner {
               const known = this.snapshots.get(child);
               if (!known) continue;
               try {
-                const childRows = JSON.parse(
-                  this.session.readSnapshots(Uint32Array.from([child])),
-                ) as Snapshot[];
+                const childPayload = this.session.readSnapshots(Uint32Array.from([child]));
+                this.recordSnapshotRead(childPayload);
+                const childRows = JSON.parse(childPayload) as Snapshot[];
                 if (childRows[0]) this.mergeSnapshot(known, childRows[0]);
               } catch {
                 // Child may have been detached in the same mutation.
