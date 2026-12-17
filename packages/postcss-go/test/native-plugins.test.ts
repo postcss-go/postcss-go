@@ -26,12 +26,35 @@ test('nativePlugin rejects unbranded objects and non-JSON options', () => {
   expect(() => nativePlugin('@postcss-go/discard-comments', { value: Number.NaN })).toThrow(
     /finite number/,
   );
+  expect(() => nativePlugin('', {})).toThrow(/name is required/);
+  expect(() => nativePlugin('demo', {}, '')).toThrow(/non-empty string/);
+  expect(() => nativePlugin('demo', { value: 1n as never })).toThrow(/not a JSON value/);
+  expect(() => nativePlugin('demo', { value: Symbol('x') as never })).toThrow(/not a JSON value/);
+  expect(() =>
+    nativePlugin('demo', Object.defineProperty({}, 'value', { get: () => 1 }) as never),
+  ).toThrow(/must not be an accessor/);
+  expect(() => nativePlugin('demo', { [Symbol('key')]: true } as never)).toThrow(/symbol key/);
 });
 
 test('processPipeline rejects unknown modes', async () => {
   await expect(processPipeline('a{}', { mode: 'unknown' } as never)).rejects.toMatchObject({
     code: 'UNSUPPORTED_EXECUTION_MODE',
   });
+  await expect(
+    processPipeline('a{}', { mode: 'staged', stages: null } as never),
+  ).rejects.toMatchObject({ code: 'INVALID_PLUGIN_OPTIONS' });
+  await expect(
+    processPipeline('a{}', {
+      mode: 'staged',
+      stages: [{ kind: 'js', plugins: [nativePlugin('@postcss-go/discard-empty')] }],
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_PLUGIN_OPTIONS' });
+  await expect(
+    processPipeline('a{}', {
+      mode: 'staged',
+      stages: [{ kind: 'native', plugins: [{ postcssPlugin: 'js-only' }] }],
+    } as never),
+  ).rejects.toMatchObject({ code: 'INVALID_PLUGIN_OPTIONS' });
 });
 
 test('native descriptors snapshot JSON and distinguish sharing from cycles', () => {
@@ -55,6 +78,10 @@ test('native descriptors snapshot JSON and distinguish sharing from cycles', () 
   }
   const keyed = JSON.parse('{"__proto__":{"polluted":true}}');
   expect(JSON.stringify(nativePlugin('demo', keyed).options)).toBe(JSON.stringify(keyed));
+  expect(nativePlugin('demo', { nested: [true, null, 1] }, '1.0.0')).toMatchObject({
+    version: '1.0.0',
+    options: { nested: [true, null, 1] },
+  });
 });
 
 test('native input validation rejects unsupported syntax and malformed configuration', () => {
@@ -63,6 +90,12 @@ test('native input validation rejects unsupported syntax and malformed configura
   expect(() => processNativeSync('a{}', { plugins: [], parser: () => {} } as never)).toThrow(
     /Custom parser/,
   );
+  expect(() =>
+    processNativeSync('a{}', {
+      plugins: [nativePlugin('@postcss-go/discard-empty')],
+      map: { annotation: () => true },
+    } as never),
+  ).toThrow(/map callbacks/);
 });
 
 describe('processNative addon', () => {

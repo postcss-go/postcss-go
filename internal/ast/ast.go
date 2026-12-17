@@ -119,9 +119,16 @@ func (n *BaseNode) Parent() Container {
 }
 
 func (n *BaseNode) SetParent(parent Container) {
-	if n.parent != parent {
+	if n.parent == parent {
+		return
+	}
+	// Keep the parser/default path free of dirty propagation. Handle sessions
+	// install a mutationObserver; tracked NodeView helpers call MarkDirty.
+	if n.mutationObserver != nil && n.parent != nil {
 		n.MarkDirty()
-		n.parent = parent
+	}
+	n.parent = parent
+	if n.mutationObserver != nil {
 		n.MarkDirty()
 	}
 }

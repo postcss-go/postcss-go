@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { nativePlugin, CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
@@ -521,6 +521,6 @@ test('native pipeline exposes import watch dependencies and maps', async () => {
   expect(result.thrown).toBeUndefined();
   expect(result.result?.code).toContain('.child');
   expect(result.result?.code).not.toContain('gone');
-  expect(result.watched.some((file) => file.endsWith('/child.css'))).toBe(true);
+  expect(result.watched.some((file) => basename(file) === 'child.css')).toBe(true);
   expect(result.result?.map).toBeTruthy();
 });

@@ -21,7 +21,13 @@ func (v NodeView) Children() []NodeView {
 	}
 	return out
 }
-func (v NodeView) Remove()         { v.node.Remove() }
+func (v NodeView) Remove() {
+	parent := v.node.Parent()
+	v.node.Remove()
+	if parent != nil {
+		ast.MarkDirty(parent)
+	}
+}
 func (v NodeView) Clone() NodeView { return View(v.node.Clone()) }
 func (v NodeView) Append(children ...NodeView) error {
 	c, ok := v.node.(Container)
@@ -38,6 +44,7 @@ func (v NodeView) Append(children ...NodeView) error {
 	for _, child := range children {
 		c.Append(child.node)
 	}
+	ast.MarkDirty(v.node)
 	return nil
 }
 func (v NodeView) Field(name string) (string, error) {

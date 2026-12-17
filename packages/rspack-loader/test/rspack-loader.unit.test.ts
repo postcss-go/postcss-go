@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 import { nativePlugin, CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
 import { afterEach, expect, test } from 'vitest';
@@ -510,7 +510,7 @@ test('native pipeline emits import dependencies and maps without AST metadata', 
   expect(result.error).toBeNull();
   expect(result.css).toContain('.child');
   expect(result.css).not.toContain('gone');
-  expect(context.dependencies.some((file) => file.endsWith('/child.css'))).toBe(true);
+  expect(context.dependencies.some((file) => basename(file) === 'child.css')).toBe(true);
   expect(result.map?.sources).toEqual(
     expect.arrayContaining([expect.stringMatching(/[/\\]child\.css$/)]),
   );

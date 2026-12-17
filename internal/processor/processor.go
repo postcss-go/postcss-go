@@ -179,26 +179,27 @@ func (p *Processor) finish(root *ast.Root, opts Options, mapEnabled bool) (*resu
 		}
 	}
 
-	// Every new processor invocation starts with a fresh traversal.
-	_ = ast.Walk(root, func(n ast.Node) error { ast.MarkDirty(n); return nil })
 	tracked := false
-	for _, p := range visitors {
-		tracked = tracked || p.Tracked
-	}
-	for !root.IsClean() {
-		if err := res.CheckContext(); err != nil {
-			return nil, err
-		}
-		visit := walk
-		if tracked {
-			visit = walkTracked
-		}
-		if err := visit(root, res, visitors); err != nil {
-			return nil, err
-		}
-		if !tracked {
+	for _, plugin := range visitors {
+		if plugin.Tracked {
+			tracked = true
 			break
 		}
+	}
+	if tracked {
+		// Tracked plugins need a dirty tree and may revisit until stable.
+		_ = ast.Walk(root, func(n ast.Node) error { ast.MarkDirty(n); return nil })
+		for !root.IsClean() {
+			if err := res.CheckContext(); err != nil {
+				return nil, err
+			}
+			if err := walkTracked(root, res, visitors); err != nil {
+				return nil, err
+			}
+		}
+	} else if err := walk(root, res, visitors); err != nil {
+		// Legacy plugins keep the single-pass walk used before native pipelines.
+		return nil, err
 	}
 
 	for _, plugin := range visitors {
@@ -557,10 +558,6 @@ func readPreviousMapFile(filename string) ([]byte, error) {
 }
 
 func walk(node ast.Node, res *result.Result, plugins []Plugin) error {
-	if err := res.CheckContext(); err != nil {
-		return err
-	}
-	ast.MarkClean(node)
 	for _, plugin := range plugins {
 		res.LastPlugin = plugin.Name
 		if err := dispatchEnter(plugin, node, res); err != nil {
@@ -573,11 +570,7 @@ func walk(node ast.Node, res *result.Result, plugins []Plugin) error {
 
 	container, ok := node.(ast.Container)
 	if ok {
-		ast.MarkClean(node)
 		if err := ast.Each(container, func(child ast.Node, _ int) error {
-			if ast.IsClean(child) {
-				return nil
-			}
 			return walk(child, res, plugins)
 		}); err != nil {
 			return err
