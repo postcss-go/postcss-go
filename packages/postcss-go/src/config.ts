@@ -1,3 +1,4 @@
+import type { PipelineOptions } from './native-plugins.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,6 +34,7 @@ export type ConfiguredPlugins = AcceptedPlugin[] | Record<string, unknown | fals
  * familiarity or under `options`. Top-level values win.
  */
 export interface PostcssGoConfig extends ProcessFileOptions {
+  pipeline?: PipelineOptions;
   plugins?: ConfiguredPlugins;
   options?: ProcessFileOptions;
 }
@@ -42,6 +44,7 @@ export type PostcssGoConfigExport =
   | ((context: ConfigContext) => PostcssGoConfig | Promise<PostcssGoConfig>);
 
 export interface LoadedConfig {
+  pipeline?: PipelineOptions;
   file: string;
   options: ProcessFileOptions;
   plugins: AcceptedPlugin[];
@@ -86,6 +89,7 @@ export async function loadConfig(
   }
   const config = exported as Record<string, unknown>;
   const {
+    pipeline,
     plugins: pluginConfig,
     options: nestedOptions,
     postcss: _legacyPostcss,
@@ -99,6 +103,7 @@ export async function loadConfig(
   }
   return {
     file,
+    ...(pipeline === undefined ? {} : { pipeline: pipeline as PipelineOptions }),
     options: {
       ...(context.options ?? {}),
       ...((nestedOptions as ProcessFileOptions | undefined) ?? {}),

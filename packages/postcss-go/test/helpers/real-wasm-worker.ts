@@ -85,6 +85,8 @@ export class RealWasmWorker implements BrowserWorkerLike {
       const response = JSON.parse(
         handler(JSON.stringify({ ...params, command: request.method })),
       ) as {
+        nativeMessages?: unknown[];
+        diagnostics?: unknown;
         css?: string;
         map?: unknown;
         mapFile?: string;
@@ -100,27 +102,35 @@ export class RealWasmWorker implements BrowserWorkerLike {
         data: {
           id: request.id,
           result:
-            request.method === 'stringify'
+            request.method === 'native'
               ? {
                   css: response.css ?? '',
                   map: response.map,
-                  ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+                  mapFile: response.mapFile,
+                  messages: response.nativeMessages ?? [],
+                  diagnostics: response.diagnostics,
                 }
-              : request.method === 'parse'
-                ? { root: response.root }
-                : request.method === 'noWork'
-                  ? {
-                      css: response.css ?? '',
-                      map: response.map,
-                      ...(response.mapFile ? { mapFile: response.mapFile } : {}),
-                    }
-                  : {
-                      css: response.css ?? '',
-                      map: response.map,
-                      ...(response.mapFile ? { mapFile: response.mapFile } : {}),
-                      root: response.root,
-                      messages: response.messages ?? [],
-                    },
+              : request.method === 'stringify'
+                ? {
+                    css: response.css ?? '',
+                    map: response.map,
+                    ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+                  }
+                : request.method === 'parse'
+                  ? { root: response.root }
+                  : request.method === 'noWork'
+                    ? {
+                        css: response.css ?? '',
+                        map: response.map,
+                        ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+                      }
+                    : {
+                        css: response.css ?? '',
+                        map: response.map,
+                        ...(response.mapFile ? { mapFile: response.mapFile } : {}),
+                        root: response.root,
+                        messages: response.messages ?? [],
+                      },
         },
       });
     } catch (error) {

@@ -135,6 +135,26 @@ export function isNativeBridgeAvailable(): boolean {
   return loadAddon() !== null;
 }
 
+/** Run the CSS-only bulk process ABI. The payload is JSON, not an AST. */
+export function runBulkProcessSync(css: string, optionsJson: string): string {
+  const addon = loadAddon();
+  if (!addon) {
+    throw new Error(
+      'postcss-go native addon is unavailable; run `pnpm --filter @postcss-go/core build:native`',
+    );
+  }
+  return Buffer.from(addon.process(css, optionsJson)).toString('utf8');
+}
+
+/** Run the CSS-only bulk process ABI on the native async worker. */
+export async function runBulkProcess(css: string, optionsJson: string): Promise<string> {
+  const addon = loadAddon();
+  if (!addon || typeof addon.processAsync !== 'function') {
+    throw new AsyncBackendUnavailableError();
+  }
+  return Buffer.from(await addon.processAsync(css, optionsJson)).toString('utf8');
+}
+
 /** True when the addon exposes genuine worker-backed Promise operations. */
 export function isNativeAsyncBridgeAvailable(): boolean {
   const addon = loadAddon();
@@ -499,7 +519,7 @@ function hasAnnotationCallback(options: ProcessOptions): boolean {
   );
 }
 
-function throwStructuredSyntaxError(
+export function throwStructuredSyntaxError(
   css: string,
   options: ProcessOptions,
   nativeError: unknown,

@@ -318,6 +318,13 @@ export class SessionOwner {
     return this.node(this.materialize(input));
   }
 
+  /** Refresh nodes changed by a native whole-tree hook, preserving wrappers. */
+  refreshNative(ids: number[]): void {
+    for (const id of ids) this.ensureSnapshot(id);
+    this.invalidate(...ids);
+    for (const id of ids) Node.prototype.markDirty.call(this.node(id));
+  }
+
   close(): void {
     this.session.close();
   }

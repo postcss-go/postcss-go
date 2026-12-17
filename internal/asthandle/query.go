@@ -43,6 +43,9 @@ func (s *Session) Query(handle Handle, kind, optionsJSON string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	if kind == "nativePlugin" {
+		return s.nativePlugin(node, optionsJSON)
+	}
 	var opts queryOptions
 	if optionsJSON != "" {
 		if err := json.Unmarshal([]byte(optionsJSON), &opts); err != nil {

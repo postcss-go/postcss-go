@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
@@ -87,6 +88,16 @@ module.exports = postcss;
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'native-plugin-manifest',
+      closeBundle() {
+        const manifest = execFileSync('go', ['run', './cmd/postcss-go', '--list-plugins'], {
+          cwd: resolve(root, '../..'),
+          encoding: 'utf8',
+        });
+        writeFileSync(resolve(root, 'dist/native-plugins.json'), manifest);
+      },
+    },
     dts({
       include: ['src'],
       tsconfigPath: './tsconfig.json',
