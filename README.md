@@ -33,6 +33,8 @@
 - [Website](https://postcss-go.github.io/)
 - [Go API](docs/go-api.md)
 - [Architecture](docs/architecture.md)
+- [Native plugin specification (draft, Chinese)](docs/native-plugin-spec.md)
+- [Native plugins, pipelines and standalone CLI](docs/native-plugins.md)
 - [Contributing](docs/contributing.md)
 
 ## License
