@@ -151,3 +151,100 @@ func TestTrackedMutationDifferentialCorpus(t *testing.T) {
 		})
 	}
 }
+
+func TestTrackedNodeViewFieldsAndHooks(t *testing.T) {
+	trace := []string{}
+	plugin := api.TrackedPlugin("views", func(ctx *api.PluginContext) api.TrackedVisitor {
+		_ = ctx.Root()
+		ctx.Warn("seen")
+		_ = ctx.CheckContext()
+		ctx.Emit(api.Message{Type: "custom", Text: "ok"})
+		return api.TrackedVisitor{
+			Once:     func(api.NodeView, *api.PluginContext) error { trace = append(trace, "once"); return nil },
+			OnceExit: func(api.NodeView, *api.PluginContext) error { trace = append(trace, "once-exit"); return nil },
+			Root:     func(api.NodeView, *api.PluginContext) error { trace = append(trace, "root"); return nil },
+			RootExit: func(api.NodeView, *api.PluginContext) error { trace = append(trace, "root-exit"); return nil },
+			Rule: func(n api.NodeView, _ *api.PluginContext) error {
+				if n.Type() != api.NodeRule {
+					t.Fatalf("type %s", n.Type())
+				}
+				if _, err := n.Field("selector"); err != nil {
+					t.Fatal(err)
+				}
+				return nil
+			},
+			RuleExit: func(api.NodeView, *api.PluginContext) error { return nil },
+			AtRule: func(n api.NodeView, _ *api.PluginContext) error {
+				if _, err := n.Field("name"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := n.Field("params"); err != nil {
+					t.Fatal(err)
+				}
+				return n.Set("params", "print")
+			},
+			AtRuleExit: func(api.NodeView, *api.PluginContext) error { return nil },
+			AtRuleNamed: map[string]api.TrackedListener{
+				"media": func(api.NodeView, *api.PluginContext) error { trace = append(trace, "media"); return nil },
+			},
+			AtRuleExitNamed: map[string]api.TrackedListener{
+				"media": func(api.NodeView, *api.PluginContext) error { return nil },
+			},
+			Declaration: func(n api.NodeView, _ *api.PluginContext) error {
+				if _, err := n.Field("prop"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := n.Field("missing"); err == nil {
+					t.Fatal("unsupported field")
+				}
+				if err := n.Append(api.View(api.NewDeclaration("x", "1"))); err == nil {
+					t.Fatal("decl is not a container")
+				}
+				if err := n.Set("missing", "x"); err == nil {
+					t.Fatal("unsupported set")
+				}
+				clone := n.Clone()
+				if _, ok := clone.Parent(); ok {
+					t.Fatal("clone should be detached")
+				}
+				return nil
+			},
+			DeclarationExit: func(api.NodeView, *api.PluginContext) error { return nil },
+			DeclarationExitProp: map[string]api.TrackedListener{
+				"color": func(api.NodeView, *api.PluginContext) error { return nil },
+			},
+			Comment: func(n api.NodeView, _ *api.PluginContext) error {
+				if _, err := n.Field("text"); err != nil {
+					t.Fatal(err)
+				}
+				return n.Set("text", "kept")
+			},
+			CommentExit: func(api.NodeView, *api.PluginContext) error { return nil },
+		}
+	})
+	result, err := api.New(plugin).Process("/* c */ @media screen { a{color:red} }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.CSS, "print") || !strings.Contains(result.CSS, "kept") {
+		t.Fatalf("css %q", result.CSS)
+	}
+	if strings.Join(trace, ",") == "" {
+		t.Fatal(trace)
+	}
+}
+
+func TestTrackedAppendRejectsCycles(t *testing.T) {
+	plugin := api.TrackedPlugin("cycle", func(*api.PluginContext) api.TrackedVisitor {
+		return api.TrackedVisitor{Rule: func(n api.NodeView, _ *api.PluginContext) error {
+			parent, ok := n.Parent()
+			if !ok {
+				return errors.New("missing parent")
+			}
+			return n.Append(parent)
+		}}
+	})
+	if _, err := api.New(plugin).Process("a{color:red}"); err == nil {
+		t.Fatal("expected cycle error")
+	}
+}

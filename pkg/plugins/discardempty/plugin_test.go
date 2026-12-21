@@ -52,6 +52,28 @@ func TestDiscardEmptyLayerRules(t *testing.T) {
 	}
 }
 
+func TestDiscardEmptyDescriptorAndEscapedLayers(t *testing.T) {
+	d := discardempty.Descriptor()
+	if d.Name != discardempty.Name {
+		t.Fatalf("descriptor %#v", d)
+	}
+	plugin, err := d.Factory(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := processor.New(plugin).Process("@layer a\\.b { }\n@layer a\\.b { .x { color: red } }\n{ color: red }\n@media { }", processor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.CSS, "color: red") {
+		t.Fatalf("css %q", res.CSS)
+	}
+	layered := process(t, "@layer a.b { .x { color: red } }\n@charset;\n@media { color: blue }")
+	if !strings.Contains(layered, "color: red") || !strings.Contains(layered, "color: blue") {
+		t.Fatalf("layered %q", layered)
+	}
+}
+
 func process(t *testing.T, css string) string {
 	t.Helper()
 	res, err := processor.New(discardempty.Plugin()).Process(css)

@@ -46,7 +46,7 @@ test.each([
 });
 
 test('native imports preserve conditions, transitive dependencies and input sources', async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'native-import-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'native-import-')));
   try {
     writeFileSync(join(dir, 'child.css'), '@import "leaf.css"; .child {color:blue}');
     writeFileSync(join(dir, 'leaf.css'), '.leaf {color:red}');
@@ -65,11 +65,11 @@ test('native imports preserve conditions, transitive dependencies and input sour
       plugins: [nativePlugin('@postcss-go/import')],
     });
     expect(structure(result.css)).toEqual(structure(upstream.css));
-    expect(result.messages.map((m) => (m.file ? realpathSync(m.file) : m.file))).toEqual([
-      realpathSync(join(dir, 'child.css')),
-      realpathSync(join(dir, 'leaf.css')),
-      realpathSync(join(dir, 'components.css')),
-      realpathSync(join(dir, 'theme.css')),
+    expect(result.messages.map((m) => (m.file ? realpathSync.native(m.file) : m.file))).toEqual([
+      realpathSync.native(join(dir, 'child.css')),
+      realpathSync.native(join(dir, 'leaf.css')),
+      realpathSync.native(join(dir, 'components.css')),
+      realpathSync.native(join(dir, 'theme.css')),
     ]);
     expect(JSON.parse(result.map!).sources).toEqual(
       expect.arrayContaining(['main.css', 'child.css', 'leaf.css', 'components.css', 'theme.css']),

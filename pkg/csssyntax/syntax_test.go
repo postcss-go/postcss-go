@@ -55,3 +55,49 @@ func TestLosslessFoundationCorpus(t *testing.T) {
 		t.Fatalf("nest %s", nested)
 	}
 }
+
+func TestParseErrorsAndNestFallbacks(t *testing.T) {
+	for _, input := range []string{`"unclosed`, `/* open`, `foo)`, `bar]`, `baz}`} {
+		if _, err := Parse(input); err == nil {
+			t.Fatalf("accepted %q", input)
+		}
+	}
+	if _, err := SplitList(`"unclosed`); err == nil {
+		t.Fatal("split unclosed")
+	}
+	if _, err := Nest(`"unclosed`, `.a`); err == nil {
+		t.Fatal("nest parent")
+	}
+	if _, err := Nest(`.a`, `"unclosed`); err == nil {
+		t.Fatal("nest child")
+	}
+	got, err := Nest(`.a`, `.b`)
+	if err != nil || got != `.a .b` {
+		t.Fatalf("implicit nest %q %v", got, err)
+	}
+	if _, err := Nest(`.a`, `:is(&`); err == nil {
+		t.Fatal("nested parse")
+	}
+	tokens, err := Parse(`\:a`)
+	if err != nil || Stringify(tokens) != `\:a` {
+		t.Fatalf("escape %v %#v", err, tokens)
+	}
+	quoted, err := Parse(`"a\\b"`)
+	if err != nil || Stringify(quoted) != `"a\\b"` {
+		t.Fatalf("quoted escape %v %#v", err, quoted)
+	}
+	braces, err := Parse(`{&}`)
+	if err != nil || Stringify(braces) != `{&}` {
+		t.Fatalf("braces %v %#v", err, braces)
+	}
+	nested, err := Nest(`.a`, `:is(&)`)
+	if err != nil || nested != `:is(.a)` {
+		t.Fatalf("group nest %q %v", nested, err)
+	}
+	if _, end, err := parse(`x)`, 0, ')'); err != nil || end == 0 {
+		t.Fatalf("partial parse end %d %v", end, err)
+	}
+	if _, err := Parse(`x)`); err == nil {
+		t.Fatal("unexpected closing delimiter")
+	}
+}

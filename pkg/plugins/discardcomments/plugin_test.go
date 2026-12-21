@@ -113,3 +113,33 @@ func TestSelectorCommentsDoNotIntroduceDescendantCombinator(t *testing.T) {
 		t.Fatalf("compound selector changed: %q", got)
 	}
 }
+
+func TestDiscardCommentsDescriptorAndEscapedComments(t *testing.T) {
+	d := discardcomments.Descriptor()
+	if d.Name != discardcomments.Name {
+		t.Fatalf("descriptor %#v", d)
+	}
+	plugin, err := d.Factory(map[string]any{"removeAll": true, "removeAllButFirst": false, "remove": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := processor.New(plugin).Process("/*! keep */\n/* drop */\na { color: red; }", processor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.CSS, "keep") || strings.Contains(res.CSS, "drop") {
+		t.Fatalf("removeAll via factory: %q", res.CSS)
+	}
+	got := process(t, `@media /* drop */ screen { a { color: red !important /* keep? */; content: '/* x */'; } }`, discardcomments.Options{})
+	if strings.Contains(got, "drop") {
+		t.Fatalf("atrule comment remained: %q", got)
+	}
+	escaped := process(t, `a { content: "\\/* keep */"; }`, discardcomments.Options{})
+	if !strings.Contains(escaped, "keep") {
+		t.Fatalf("escaped comment marker: %q", escaped)
+	}
+	raw := process(t, ".a/*drop*/.b { color: red /*drop*/ blue !important /*drop*/; }\n@media /*drop*/ screen { a { color: red } }", discardcomments.Options{})
+	if strings.Contains(raw, "drop") {
+		t.Fatalf("raw comments remained: %q", raw)
+	}
+}

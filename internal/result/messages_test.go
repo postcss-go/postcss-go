@@ -32,4 +32,8 @@ func TestPortableWarningAndEmptyAsset(t *testing.T) {
 	if err != nil || !strings.Contains(string(encoded), `"content":""`) || !strings.Contains(string(encoded), `"encoding":"base64"`) {
 		t.Fatalf("%s %v", encoded, err)
 	}
+	plain, err := json.Marshal(Message{Type: "dependency", File: "a.css"})
+	if err != nil || !strings.Contains(string(plain), `"file":"a.css"`) {
+		t.Fatalf("%s %v", plain, err)
+	}
 }

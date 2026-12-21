@@ -6,6 +6,26 @@ import (
 	"github.com/postcss-go/postcss-go/internal/processor"
 )
 
+func TestRegistryDefaultsAndInvalidDescriptor(t *testing.T) {
+	registry := New()
+	if err := registry.Register(Descriptor{Name: "demo"}); err == nil {
+		t.Fatal("invalid descriptor")
+	}
+	if err := registry.Register(Descriptor{
+		Name: "demo", Version: "1", Defaults: map[string]any{"flag": false},
+		Factory: func(map[string]any) (processor.Plugin, error) { return processor.Plugin{}, nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defaults, err := registry.Defaults("demo")
+	if err != nil || defaults["flag"] != false {
+		t.Fatalf("defaults %#v %v", defaults, err)
+	}
+	if _, err := registry.Defaults("missing"); err == nil {
+		t.Fatal("missing defaults")
+	}
+}
+
 func TestRegistryRejectsDuplicatesAndFreeze(t *testing.T) {
 	registry := New()
 	descriptor := Descriptor{

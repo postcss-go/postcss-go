@@ -45,6 +45,19 @@ func TestProcessNativeMatchesPluginConstructors(t *testing.T) {
 	if defaults["removeAll"] != false || defaults["removeAllButFirst"] != false {
 		t.Fatalf("defaults = %#v", defaults)
 	}
+	manifest := api.NativeManifest()
+	if len(manifest) < 4 {
+		t.Fatalf("manifest = %#v", manifest)
+	}
+	if err := api.ValidateNative([]api.NativePluginSpec{{Name: api.DiscardEmptyName}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.ValidateNative([]api.NativePluginSpec{{Name: "missing"}}); err == nil {
+		t.Fatal("expected unknown plugin")
+	}
+	if _, err := api.NativeDefaults("missing"); err == nil {
+		t.Fatal("expected missing defaults")
+	}
 }
 
 func BenchmarkNativeP1(b *testing.B) {

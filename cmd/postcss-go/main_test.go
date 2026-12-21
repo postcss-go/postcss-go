@@ -48,3 +48,134 @@ func TestAssetsAndCancellation(t *testing.T) {
 		t.Fatal("cancelled call wrote output")
 	}
 }
+
+func TestCLIOptionsAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "in.css")
+	if err := os.WriteFile(input, []byte("a{} b{color:red}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(config, []byte(`{"plugins":[{"name":"@postcss-go/discard-empty"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outCSS := filepath.Join(dir, "out", "out.css")
+	var stdout, stderr bytes.Buffer
+	if err := run(context.Background(), []string{"--config", config, "--from", "in.css", "--map", "--output", outCSS, input}, strings.NewReader(""), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(outCSS); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"a.css", "b.css"}, strings.NewReader(""), &stdout, &stderr); err == nil {
+		t.Fatal("expected extra arg error")
+	}
+	if err := run(context.Background(), []string{"--config", filepath.Join(dir, "missing.json")}, strings.NewReader("a{}"), &stdout, &stderr); err == nil {
+		t.Fatal("missing config")
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"plugins":[]}{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"--config", bad}, strings.NewReader("a{}"), &stdout, &stderr); err == nil {
+		t.Fatal("trailing json")
+	}
+	unknown := filepath.Join(dir, "unknown.json")
+	if err := os.WriteFile(unknown, []byte(`{"nope":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"--config", unknown}, strings.NewReader("a{}"), &stdout, &stderr); err == nil {
+		t.Fatal("unknown field")
+	}
+	if err := run(context.Background(), []string{filepath.Join(dir, "missing.css")}, strings.NewReader(""), &stdout, &stderr); err == nil {
+		t.Fatal("missing input")
+	}
+	if err := run(context.Background(), []string{"--config", config, "--assets-dir", dir}, strings.NewReader("a{}"), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"--nope"}, strings.NewReader("a{}"), &stdout, &stderr); err == nil {
+		t.Fatal("unknown flag")
+	}
+	stdout.Reset()
+	if err := run(context.Background(), []string{"--map", "--from", "in.css"}, strings.NewReader("a{color:red}"), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"-"}, strings.NewReader("a{color:red}"), &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	badPlugin := filepath.Join(dir, "bad-plugin.json")
+	if err := os.WriteFile(badPlugin, []byte(`{"plugins":[{"name":"missing"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"--config", badPlugin}, strings.NewReader("a{}"), &stdout, &stderr); err == nil {
+		t.Fatal("unknown plugin")
+	}
+}
+
+func TestCLIWriteAndIOFailures(t *testing.T) {
+	if err := run(context.Background(), nil, errReader{}, ioDiscard(), ioDiscard()); err == nil {
+		t.Fatal("stdin read")
+	}
+
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(blocker, "out.css"), []byte("a{}")); err == nil {
+		t.Fatal("mkdir parent file")
+	}
+	if err := writeAsset(blocker, "a.txt", []byte("x")); err == nil {
+		t.Fatal("asset dir is file")
+	}
+	if err := writeAsset(dir, "file/child.txt", []byte("x")); err == nil {
+		t.Fatal("asset parent is file")
+	}
+
+	input := filepath.Join(dir, "in.css")
+	if err := os.WriteFile(input, []byte("a{color:red}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outCSS := filepath.Join(dir, "out.css")
+	if err := os.Mkdir(outCSS+".map", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"--map", "--output", outCSS, input}, strings.NewReader(""), ioDiscard(), ioDiscard()); err == nil {
+		t.Fatal("map path is directory")
+	}
+
+	child := filepath.Join(dir, "child.css")
+	if err := os.WriteFile(child, []byte(".c{color:blue}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "import.json")
+	if err := os.WriteFile(config, []byte(`{"plugins":[{"name":"@postcss-go/import"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(dir, "entry.css")
+	if err := os.WriteFile(entry, []byte(`@import "child.css";`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"--config", config, entry}, strings.NewReader(""), ioDiscard(), errWriter{}); err == nil {
+		t.Fatal("stderr write")
+	}
+
+	old := os.Args
+	os.Args = []string{"postcss-go", "--list-plugins"}
+	defer func() { os.Args = old }()
+	main()
+}
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errString("read") }
+
+type errWriter struct{}
+
+func (errWriter) Write([]byte) (int, error) { return 0, errString("write") }
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func ioDiscard() *bytes.Buffer { return &bytes.Buffer{} }
