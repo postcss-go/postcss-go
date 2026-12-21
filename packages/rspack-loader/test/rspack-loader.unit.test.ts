@@ -496,6 +496,69 @@ test('falls back to NODE_ENV when loader mode is unset', async () => {
   }
 });
 
+test('native pipeline rejects mixed plugins and can run from config', async () => {
+  const directory = createProject();
+  writeFileSync(resolve(directory, 'input.css'), '/*gone*/.child{color:red}');
+  writeFileSync(
+    resolve(directory, 'postcss.config.cjs'),
+    `module.exports = {
+  pipeline: {
+    mode: 'native',
+    plugins: []
+  }
+};
+`,
+  );
+
+  const mixed = await runLoader(
+    createContext(directory, {
+      pipeline: {
+        mode: 'native',
+        plugins: [nativePlugin('@postcss-go/discard-comments')],
+      },
+      postcssOptions: {
+        config: false,
+        plugins: [{ postcssPlugin: 'conflict', Once() {} }],
+      },
+    }),
+    '/*gone*/.child{color:red}',
+  );
+  expect(mixed.error?.message).toMatch(/pipeline cannot be combined/);
+
+  const fromConfig = await runLoader(createContext(directory, {}), '/*gone*/.child{color:red}');
+  expect(fromConfig.error).toBeNull();
+  expect(fromConfig.css).toContain('gone');
+  expect(fromConfig.map).toBeTruthy();
+
+  const withoutMaps = await runLoader(
+    createContext(
+      directory,
+      {
+        sourceMap: false,
+        postcssOptions: { config: false },
+        pipeline: {
+          mode: 'compat',
+          plugins: [
+            nativePlugin('@postcss-go/discard-comments'),
+            {
+              postcssPlugin: 'warn-native',
+              Once(_root, { result }) {
+                result.warn('plain pipeline warning');
+                result.messages.push({ type: 'warning' } as never);
+              },
+            },
+          ],
+        },
+      },
+      { sourceMap: false },
+    ),
+    '/*gone*/.child{color:red}',
+  );
+  expect(withoutMaps.error).toBeNull();
+  expect(withoutMaps.map).toBeUndefined();
+  expect(withoutMaps.css).not.toContain('gone');
+});
+
 test('native pipeline emits import dependencies and maps without AST metadata', async () => {
   const directory = createProject();
   writeFileSync(resolve(directory, 'child.css'), '/*gone*/.child{color:red}');

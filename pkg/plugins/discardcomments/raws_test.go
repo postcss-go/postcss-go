@@ -1,6 +1,7 @@
 package discardcomments
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/postcss-go/postcss-go/internal/ast"
@@ -52,4 +53,11 @@ func TestCommentScanAndRawRewrites(t *testing.T) {
 	emptyAfter := ast.NewAtRule("media", "screen")
 	ast.SetRawString(emptyAfter, "afterName", "/*drop*/")
 	processAtRule(emptyAfter, newRemover(Options{RemoveAll: true}))
+
+	keptAfter := ast.NewAtRule("media", "screen")
+	ast.SetRawString(keptAfter, "afterName", " print /*drop*/")
+	processAtRule(keptAfter, newRemover(Options{}))
+	if got, _ := ast.LookupRawString(keptAfter, "afterName"); !strings.Contains(got, "print") {
+		t.Fatalf("afterName %q", got)
+	}
 }

@@ -149,6 +149,15 @@ test('worker initializes Go runtime and dispatches method responses', async () =
               root: { type: 'root', nodes: [] },
             });
           }
+          if (payload.command === 'native') {
+            return JSON.stringify({
+              css: '.native{}',
+              map: '{"version":3}',
+              mapFile: 'native.css.map',
+              nativeMessages: [{ type: 'warning', text: 'native warning' }],
+              diagnostics: { mode: 'native', plugins: ['demo'] },
+            });
+          }
           return JSON.stringify({ error: { message: `unknown ${payload.command}` } });
         };
       }
@@ -208,6 +217,50 @@ test('worker initializes Go runtime and dispatches method responses', async () =
       mapFile: 'processed.css.map',
       root: { type: 'root', nodes: [] },
       messages: [],
+    },
+  });
+
+  onmessage({ data: { id: 5, method: 'native', params: { css: '.native{}' } } } as MessageEvent);
+  await vi.waitFor(() =>
+    expect(messages.some((message) => (message as { id?: number }).id === 5)).toBe(true),
+  );
+  expect(messages).toContainEqual({
+    id: 5,
+    result: {
+      css: '.native{}',
+      map: '{"version":3}',
+      mapFile: 'native.css.map',
+      messages: [{ type: 'warning', text: 'native warning' }],
+      diagnostics: { mode: 'native', plugins: ['demo'] },
+    },
+  });
+});
+
+test('worker fills native defaults when the Go payload omits optional fields', async () => {
+  const messages: unknown[] = [];
+  scope.postMessage = (message) => {
+    messages.push(message);
+  };
+  mockWasmBootstrap(() => {
+    scope.postcssGoWasmRequest = () => JSON.stringify({});
+  });
+
+  const onmessage = await loadWorker();
+  onmessage({
+    data: { type: 'init', wasmUrl: '/runtime.wasm', wasmExecUrl: '/wasm_exec.js' },
+  } as MessageEvent);
+  onmessage({ data: { id: 1, method: 'native', params: { css: 'a{}' } } } as MessageEvent);
+  await vi.waitFor(() =>
+    expect(messages.some((message) => (message as { id?: number }).id === 1)).toBe(true),
+  );
+  expect(messages).toContainEqual({
+    id: 1,
+    result: {
+      css: '',
+      map: undefined,
+      mapFile: undefined,
+      messages: [],
+      diagnostics: undefined,
     },
   });
 });

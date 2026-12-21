@@ -40,8 +40,26 @@ test('processPipeline rejects unknown modes', async () => {
   await expect(processPipeline('a{}', { mode: 'unknown' } as never)).rejects.toMatchObject({
     code: 'UNSUPPORTED_EXECUTION_MODE',
   });
+  await expect(processPipeline('a{}', undefined as never)).rejects.toMatchObject({
+    code: 'INVALID_PLUGIN_OPTIONS',
+  });
+  await expect(processPipeline('a{}', { mode: 'compat' } as never)).rejects.toMatchObject({
+    code: 'INVALID_PLUGIN_OPTIONS',
+  });
   await expect(
     processPipeline('a{}', { mode: 'staged', stages: null } as never),
+  ).rejects.toMatchObject({ code: 'INVALID_PLUGIN_OPTIONS' });
+  await expect(
+    processPipeline('a{}', {
+      mode: 'staged',
+      stages: [{ kind: 'js' }],
+    } as never),
+  ).rejects.toMatchObject({ code: 'INVALID_PLUGIN_OPTIONS' });
+  await expect(
+    processPipeline('a{}', {
+      mode: 'staged',
+      stages: [{ kind: 'other', plugins: [] }],
+    } as never),
   ).rejects.toMatchObject({ code: 'INVALID_PLUGIN_OPTIONS' });
   await expect(
     processPipeline('a{}', {
@@ -176,10 +194,13 @@ describe('processNative addon', () => {
 
   test.skipIf(!isNativeBridgeAvailable())(
     'keeps CSS syntax errors distinct from plugin errors',
-    () => {
+    async () => {
       expect(() =>
         processNativeSync('a {', { plugins: [nativePlugin('@postcss-go/discard-empty')] }),
       ).toThrow(CssSyntaxError);
+      await expect(
+        processNative('a {', { plugins: [nativePlugin('@postcss-go/discard-empty')] }),
+      ).rejects.toBeInstanceOf(CssSyntaxError);
     },
   );
 });

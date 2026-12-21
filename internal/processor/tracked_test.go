@@ -291,6 +291,38 @@ func TestTrackedWalkFilteredCancellationAndDetach(t *testing.T) {
 	if _, err := New(exit).Process("a{color:red}", Options{Context: ctx}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("exit cancel: %v", err)
 	}
+
+	filteredErr := Plugin{Name: "filtered-err", Tracked: true, Visitor: Visitor{
+		DeclarationProp: map[string]func(*ast.Declaration, *result.Result) error{
+			"color": func(*ast.Declaration, *result.Result) error { return errors.New("filtered") },
+		},
+	}}
+	if _, err := New(filteredErr).Process("a{color:red}"); err == nil {
+		t.Fatal("filtered error")
+	}
+
+	exitErr := Plugin{Name: "exit-err", Tracked: true, Visitor: Visitor{
+		DeclarationExit: func(*ast.Declaration, *result.Result) error { return errors.New("exit") },
+	}}
+	if _, err := New(exitErr).Process("a{color:red}"); err == nil {
+		t.Fatal("exit error")
+	}
+
+	exitDetach := Plugin{Name: "exit-detach", Tracked: true, Visitor: Visitor{
+		DeclarationExit: func(decl *ast.Declaration, _ *result.Result) error {
+			decl.Remove()
+			return nil
+		},
+		DeclarationExitProp: map[string]func(*ast.Declaration, *result.Result) error{
+			"color": func(*ast.Declaration, *result.Result) error {
+				t.Fatal("filtered exit after detach")
+				return nil
+			},
+		},
+	}}
+	if _, err := New(exitDetach).Process("a{color:red}"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestProcessContextRuns(t *testing.T) {

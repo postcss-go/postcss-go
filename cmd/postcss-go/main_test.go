@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -164,6 +165,30 @@ func TestCLIWriteAndIOFailures(t *testing.T) {
 	os.Args = []string{"postcss-go", "--list-plugins"}
 	defer func() { os.Args = old }()
 	main()
+}
+
+func TestMainReportsErrors(t *testing.T) {
+	if os.Getenv("POSTCSS_GO_MAIN_HELPER") == "1" {
+		os.Args = append([]string{"postcss-go"}, strings.Fields(os.Getenv("POSTCSS_GO_MAIN_ARGS"))...)
+		main()
+		return
+	}
+	flag := exec.Command(os.Args[0], "-test.run=TestMainReportsErrors")
+	flag.Env = append(os.Environ(), "POSTCSS_GO_MAIN_HELPER=1", "POSTCSS_GO_MAIN_ARGS=--nope")
+	if err := flag.Run(); err == nil {
+		t.Fatal("main succeeded for unknown flag")
+	}
+
+	config := filepath.Join(t.TempDir(), "bad-plugin.json")
+	if err := os.WriteFile(config, []byte(`{"plugins":[{"name":"missing"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	native := exec.Command(os.Args[0], "-test.run=TestMainReportsErrors")
+	native.Env = append(os.Environ(), "POSTCSS_GO_MAIN_HELPER=1", "POSTCSS_GO_MAIN_ARGS=--config "+config)
+	native.Stdin = strings.NewReader("a{}")
+	if err := native.Run(); err == nil {
+		t.Fatal("native main error")
+	}
 }
 
 type errReader struct{}

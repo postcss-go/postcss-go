@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/postcss-go/postcss-go/internal/ast"
 	"github.com/postcss-go/postcss-go/internal/processor"
 	"github.com/postcss-go/postcss-go/internal/result"
 )
@@ -82,5 +83,24 @@ func TestLoadErrorPathsAndGroupedConditions(t *testing.T) {
 
 	if _, _, ok := parseTarget(`""`); !ok {
 		t.Fatal("empty quoted target is still a target")
+	}
+
+	if _, err := processor.New(Plugin()).Process(`@import "part.css" supports(display:grid;`, processor.Options{From: from}); err == nil {
+		t.Fatal("invalid import condition")
+	}
+	conditioned, err := processor.ParseInput(`@import "part.css";`, processor.Options{From: from})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conditioned.Nodes[0].(*ast.AtRule).Params = `"part.css" supports(display:grid`
+	if err := load(conditioned, &result.Result{Root: conditioned}, map[string]bool{}); err == nil {
+		t.Fatal("load invalid condition")
+	}
+	link := filepath.Join(dir, "link.css")
+	if err := os.Symlink(filepath.Join(dir, "missing-target.css"), link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := processor.New(Plugin()).Process(`@import "link.css";`, processor.Options{From: from}); err == nil {
+		t.Fatal("dangling symlink")
 	}
 }

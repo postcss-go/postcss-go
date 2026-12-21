@@ -102,4 +102,15 @@ func TestFlattenErrorPathsAndHelpers(t *testing.T) {
 	if len(nodes) != 1 {
 		t.Fatalf("segment nodes %#v", nodes)
 	}
+
+	bubbled, err := processor.ParseInput(`.a { @media screen { color:red } }`, processor.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bubbledParent := bubbled.Nodes[0].(*ast.Rule)
+	bubbledMedia := bubbledParent.Nodes[0].(*ast.AtRule)
+	bubbledMedia.Append(ast.NewRule(`"unclosed`))
+	if err := flatten(bubbled, &result.Result{Root: bubbled}); err == nil {
+		t.Fatal("bubbled flatten error")
+	}
 }

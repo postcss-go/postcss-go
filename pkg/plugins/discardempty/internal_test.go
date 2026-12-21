@@ -15,6 +15,7 @@ func TestDiscardEmptyInternalBranches(t *testing.T) {
 	removed := ast.NewRule("gone")
 	rule.Append(removed)
 	removed.Remove()
+	rule.Nodes = append(rule.Nodes, removed)
 	discardEmpty(root, nil, map[string]struct{}{})
 
 	if _, ok := subtree(root); !ok {

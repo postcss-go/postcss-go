@@ -26,6 +26,12 @@ func TestGuardDocumentAndStructuredErrors(t *testing.T) {
 	if guardDocument("docs", "Document", nil) != nil {
 		t.Fatal("nil document guard")
 	}
+	ok := guardDocument("docs", "Document", func(*ast.Document, *result.Result) error {
+		return nil
+	})
+	if err := ok(doc, res); err != nil {
+		t.Fatal(err)
+	}
 
 	existing := NewError(CodePluginExecutionFailed, "inner")
 	filled := pluginFailed("plug", "Once", existing)

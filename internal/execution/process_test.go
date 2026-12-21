@@ -406,6 +406,9 @@ func TestProcessValidationNoWorkAndRuntimeFailures(t *testing.T) {
 	if _, err := execution.Process(execution.Builtin(), "a{}", nil, processor.Options{Map: true, PreviousMapPath: "missing.css.map"}); err == nil {
 		t.Fatal("nowork previous map")
 	}
+	if _, err := execution.Process(execution.Builtin(), "a{}", []execution.Spec{{Name: discardempty.Name}}, processor.Options{Map: true, PreviousMapPath: "missing.css.map"}); err == nil {
+		t.Fatal("plugin previous map")
+	}
 	if _, err := execution.Process(execution.Builtin(), "a {", []execution.Spec{{Name: discardempty.Name}}, processor.Options{}); err == nil {
 		t.Fatal("plugin syntax")
 	}

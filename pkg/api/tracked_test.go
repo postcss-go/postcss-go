@@ -8,6 +8,13 @@ import (
 	"testing"
 )
 
+func TestNodeViewChildrenOnLeaf(t *testing.T) {
+	decl := api.View(api.NewDeclaration("color", "red"))
+	if decl.Children() != nil {
+		t.Fatal("leaf children")
+	}
+}
+
 func TestTrackedRevisitAndSameValue(t *testing.T) {
 	visits := 0
 	p := api.New(api.TrackedPlugin("tracked", func(ctx *api.PluginContext) api.TrackedVisitor {
