@@ -65,11 +65,11 @@ test('native imports preserve conditions, transitive dependencies and input sour
       plugins: [nativePlugin('@postcss-go/import')],
     });
     expect(structure(result.css)).toEqual(structure(upstream.css));
-    expect(result.messages.map((m) => m.file)).toEqual([
-      join(dir, 'child.css'),
-      join(dir, 'leaf.css'),
-      join(dir, 'components.css'),
-      join(dir, 'theme.css'),
+    expect(result.messages.map((m) => (m.file ? realpathSync(m.file) : m.file))).toEqual([
+      realpathSync(join(dir, 'child.css')),
+      realpathSync(join(dir, 'leaf.css')),
+      realpathSync(join(dir, 'components.css')),
+      realpathSync(join(dir, 'theme.css')),
     ]);
     expect(JSON.parse(result.map!).sources).toEqual(
       expect.arrayContaining(['main.css', 'child.css', 'leaf.css', 'components.css', 'theme.css']),

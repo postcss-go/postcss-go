@@ -146,6 +146,12 @@ describe('processNative addon', () => {
     expect(sync.diagnostics).toEqual({
       mode: 'native',
       plugins: ['@postcss-go/discard-comments', '@postcss-go/discard-empty'],
+      visits: 0,
+      boundaryCalls: 0,
+      snapshotReads: 0,
+      snapshotBytes: 0,
+      jsWrappers: 0,
+      jsCallbacks: 0,
     });
     expect(sync.css).toContain('keep');
     expect(sync.css).not.toContain('drop');
