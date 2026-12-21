@@ -176,6 +176,12 @@ test('processes CSS and forwards warnings, dependencies, assets, and source maps
         file: 'postcss-go-asset.txt',
         content: Buffer.from('emitted by @postcss-go/vite-loader'),
       });
+      result.messages.push({
+        type: 'asset',
+        file: 'postcss-go-asset-b64.txt',
+        content: Buffer.from('base64 asset').toString('base64'),
+        encoding: 'base64',
+      } as never);
     },
     Declaration(declaration) {
       declaration.value = 'blue';
@@ -195,6 +201,10 @@ test('processes CSS and forwards warnings, dependencies, assets, and source maps
     expect.objectContaining({
       fileName: 'postcss-go-asset.txt',
       source: Buffer.from('emitted by @postcss-go/vite-loader'),
+    }),
+    expect.objectContaining({
+      fileName: 'postcss-go-asset-b64.txt',
+      source: Buffer.from('base64 asset'),
     }),
   ]);
   expect(watched).toEqual(expect.arrayContaining([dependency, missingDependency, directory]));

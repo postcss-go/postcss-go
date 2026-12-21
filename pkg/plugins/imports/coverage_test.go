@@ -11,6 +11,13 @@ import (
 	"github.com/postcss-go/postcss-go/internal/result"
 )
 
+func TestDescriptorFactory(t *testing.T) {
+	plugin, err := Descriptor().Factory(nil)
+	if err != nil || plugin.Name != Name {
+		t.Fatalf("factory %#v %v", plugin, err)
+	}
+}
+
 func TestParseTargetAndConditionErrors(t *testing.T) {
 	if _, _, ok := parseTarget(""); ok {
 		t.Fatal("empty target")

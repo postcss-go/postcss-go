@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -128,6 +129,22 @@ func TestCLIWriteAndIOFailures(t *testing.T) {
 	}
 	if err := writeAsset(blocker, "a.txt", []byte("x")); err == nil {
 		t.Fatal("asset dir is file")
+	}
+	if runtime.GOOS != "windows" {
+		locked := filepath.Join(dir, "locked")
+		if err := os.Mkdir(locked, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		openRootErr := writeAsset(locked, "a.txt", []byte("x"))
+		if err := os.Chmod(locked, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if openRootErr == nil {
+			t.Fatal("unreadable asset dir")
+		}
 	}
 	if err := writeAsset(dir, "file/child.txt", []byte("x")); err == nil {
 		t.Fatal("asset parent is file")

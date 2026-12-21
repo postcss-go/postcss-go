@@ -191,6 +191,14 @@ test('native bulk decoding rejects missing or mismatched diagnostics', async () 
     /different plugin plan/,
   );
 
+  vi.mocked(native.runBulkProcessSync).mockReturnValue(
+    JSON.stringify({
+      css: 'a{}',
+      diagnostics: { mode: 'native' },
+    }),
+  );
+  expect(plugins.processNativeSync('a{}', { plugins: [] }).css).toBe('a{}');
+
   vi.mocked(native.runBulkProcess).mockResolvedValue(
     JSON.stringify({
       css: 'a{}',
@@ -242,6 +250,80 @@ test('native bulk decoding rejects missing or mismatched diagnostics', async () 
   });
   expect(() => plugins.processNativeSync('a{}', { plugins: [spec] })).toThrow(/plain failure/);
 });
+
+test('native bulk syntax decoding keeps a non-Error structured throw', async () => {
+  vi.resetModules();
+  vi.doMock('../src/native.ts', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../src/native.ts')>();
+    return {
+      ...actual,
+      runBulkProcessSync: vi.fn(() => {
+        throw new Error('postcss-go:css-syntax:{"reason":"bad"}');
+      }),
+      throwStructuredSyntaxError: () => {
+        throw 'syntax-string';
+      },
+    };
+  });
+  const plugins = await import('../src/native-plugins.ts');
+  expect(() =>
+    plugins.processNativeSync('a {', {
+      plugins: [plugins.nativePlugin('@postcss-go/discard-empty')],
+    }),
+  ).toThrow(/postcss-go:css-syntax/);
+});
+
+test.skipIf(!isNativeBridgeAvailable())(
+  'pipelines cover empty stages, unnamed JS plugins, and proxy fallbacks',
+  async () => {
+    const empty = await processPipeline('a { color: red }', { mode: 'staged', stages: [] });
+    expect(empty.css).toContain('color');
+    expect(empty.diagnostics.plugins).toEqual([]);
+
+    const unnamed = await processPipeline('a { color: red }', {
+      mode: 'compat',
+      plugins: [
+        (root) => {
+          void root;
+        },
+      ],
+    });
+    expect(unnamed.diagnostics.plugins).toEqual(['<js>']);
+
+    const { Node: LiveNode } = await import('../src/ast.ts');
+    const livePlugins = await import('../src/native-plugins.ts');
+    const proxyOf = Object.getOwnPropertyDescriptor(LiveNode.prototype, 'proxyOf');
+    Object.defineProperty(LiveNode.prototype, 'proxyOf', {
+      configurable: true,
+      get() {
+        return undefined;
+      },
+    });
+    try {
+      const output = await livePlugins.processPipeline('a { color: red }', {
+        mode: 'compat',
+        plugins: [livePlugins.nativePlugin('@postcss-go/discard-empty')],
+      });
+      expect(output.css).toContain('color');
+    } finally {
+      if (proxyOf) Object.defineProperty(LiveNode.prototype, 'proxyOf', proxyOf);
+    }
+
+    await expect(
+      processPipeline('a { color: red }', {
+        mode: 'compat',
+        plugins: [
+          {
+            postcssPlugin: 'boom',
+            Once() {
+              throw new Error('pipeline boom');
+            },
+          },
+        ],
+      }),
+    ).rejects.toThrow(/pipeline boom/);
+  },
+);
 
 test.skipIf(!isNativeBridgeAvailable())(
   'processNative fills omitted bulk messages from a successful addon payload',

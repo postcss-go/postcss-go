@@ -159,6 +159,26 @@ func TestNativePluginCaptureFailures(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	dead, deadRoot, err := Parse("a{} b{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dead.Close()
+	rule := mustLookup(t, dead, deadRoot).(*ast.Root).Nodes[0]
+	ruleID := dead.Identity(rule)
+	deadRec := dead.slots[uint32(ruleID)]
+	deadRec.live = false
+	dead.slots[uint32(ruleID)] = deadRec
+	if _, err := dead.captureNative(false, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dead.captureNative(false, func() error {
+		dead.slots[0] = slotRecord{live: true, node: mustLookup(t, dead, deadRoot)}
+		return nil
+	}); err == nil {
+		t.Fatal("invalid live snapshot handle")
+	}
+	delete(dead.slots, 0)
 	live.nextNode = ^uint32(0)
 	if _, err := live.captureNative(false, func() error {
 		mustLookup(t, live, liveRoot).(*ast.Root).Append(ast.NewRule("d"))

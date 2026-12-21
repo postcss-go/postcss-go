@@ -216,6 +216,12 @@ test('forwards build/context dependencies, asset metadata, and plain warnings', 
         content: 'text',
         sourceMap: '{"version":3}',
       });
+      result.messages.push({
+        type: 'asset',
+        file: 'base64.txt',
+        content: Buffer.from('decoded').toString('base64'),
+        encoding: 'base64',
+      } as never);
       result.messages.push({ type: 'asset', file: 'skipped.txt' } as never);
       void root;
     },
@@ -245,6 +251,10 @@ test('forwards build/context dependencies, asset metadata, and plain warnings', 
       file: 'string-map.txt',
       content: 'text',
       sourceMap: '{"version":3}',
+    }),
+    expect.objectContaining({
+      file: 'base64.txt',
+      content: Buffer.from('decoded'),
     }),
   ]);
 });

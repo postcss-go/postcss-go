@@ -42,4 +42,7 @@ func TestGuardDocumentAndStructuredErrors(t *testing.T) {
 	if panicked.Plugin != "plug" || panicked.Event != "Once" {
 		t.Fatalf("panic %#v", panicked)
 	}
+	if jsonKind(true) != "boolean" || jsonKind(false) != "boolean" {
+		t.Fatal(jsonKind(true), jsonKind(false))
+	}
 }

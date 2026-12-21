@@ -36,6 +36,10 @@ func TestDescriptorAndInvalidNestedSelector(t *testing.T) {
 	if Descriptor().Name != Name {
 		t.Fatal(Descriptor())
 	}
+	factoryPlugin, factoryErr := Descriptor().Factory(nil)
+	if factoryErr != nil || factoryPlugin.Name != Name {
+		t.Fatalf("factory %#v %v", factoryPlugin, factoryErr)
+	}
 	_, err := processor.New(Plugin()).Process(`.a { "unclosed { color:red } }`)
 	if err == nil {
 		// parser may reject first; either outcome is acceptable as long as it does not panic

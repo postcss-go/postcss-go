@@ -263,6 +263,20 @@ test('worker fills native defaults when the Go payload omits optional fields', a
       diagnostics: undefined,
     },
   });
+
+  messages.length = 0;
+  onmessage({ data: { id: 2, method: 'stringify', params: { css: 'a{}' } } } as MessageEvent);
+  onmessage({ data: { id: 3, method: 'noWork', params: { css: 'a{}' } } } as MessageEvent);
+  onmessage({ data: { id: 4, method: 'process', params: { css: 'a{}' } } } as MessageEvent);
+  await vi.waitFor(() =>
+    expect(messages.filter((message) => (message as { id?: number }).id).length).toBe(3),
+  );
+  expect(messages).toContainEqual({ id: 2, result: { css: '', map: undefined } });
+  expect(messages).toContainEqual({ id: 3, result: { css: '', map: undefined } });
+  expect(messages).toContainEqual({
+    id: 4,
+    result: { css: '', map: undefined, root: undefined, messages: [] },
+  });
 });
 
 test('worker streams WASM instantiation when the response can be cloned', async () => {
