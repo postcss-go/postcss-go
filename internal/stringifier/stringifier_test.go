@@ -779,6 +779,13 @@ func TestStringifyFreeSemicolons(t *testing.T) {
 		"a { ;;; }",
 		"a{/*c*/;color:red}",
 		"a { ; /*c*/ color: red; }",
+		"a { color: red; ; }",
+		"a { color: red;; }",
+		"a { color: red; ;}",
+		"a{}; ; b{}",
+		"a{}; ;",
+		"/* c */ ;",
+		"a { color: red; /* c */ ; }",
 	}
 	for _, css := range tests {
 		root, err := parser.Parse(css, sourcemap.Options{})

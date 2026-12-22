@@ -46,14 +46,6 @@ func Parse(css string, opts sourcemap.Options) (*ast.Root, error) {
 			ast.SetRawBool(p.root, "semicolon", false)
 		}
 	}
-	if p.pendingBefore != "" {
-		after := p.pendingBefore
-		if existing, ok := ast.LookupRawString(p.root, "after"); ok {
-			after = existing + p.pendingBefore
-		}
-		ast.SetRawString(p.root, "after", after)
-		p.pendingBefore = ""
-	}
 	p.root.SetRange(ast.SourceRange{Start: 0, End: len(input.CSS)})
 	if p.trackSource {
 		p.root.SetSource(input.Location(input.FromOffset(0), input.FromOffset(len(input.CSS))))
@@ -88,11 +80,7 @@ func (p *Parser) parseInto(container ast.Container, stopOnBrace bool) error {
 					ast.SetRawBool(container, "semicolon", false)
 				}
 			}
-			after := p.takePendingBefore(container, "")
-			if existing, ok := ast.LookupRawString(container, "after"); ok {
-				after = existing + after
-			}
-			ast.SetRawString(container, "after", after)
+			p.flushPendingAfter(container, "")
 			return nil
 		}
 		var blockTrailing string
@@ -129,13 +117,7 @@ func (p *Parser) parseInto(container ast.Container, stopOnBrace bool) error {
 					}
 				}
 			}
-			if blockTrailing != "" || p.pendingBefore != "" {
-				after := p.takePendingBefore(container, blockTrailing)
-				if text, ok := ast.LookupRawString(container, "after"); ok {
-					after = text + after
-				}
-				ast.SetRawString(container, "after", after)
-			}
+			p.flushPendingAfter(container, blockTrailing)
 			if len(container.Children()) > 0 {
 				if !ast.HasRaw(container, "semicolon") {
 					ast.SetRawBool(container, "semicolon", false)
@@ -148,13 +130,7 @@ func (p *Parser) parseInto(container ast.Container, stopOnBrace bool) error {
 	if stopOnBrace {
 		return p.syntaxError("Unclosed block: missing closing brace", p.blockStart)
 	}
-	if p.pendingBefore != "" {
-		after := p.takePendingBefore(container, "")
-		if text, ok := ast.LookupRawString(container, "after"); ok {
-			after = text + after
-		}
-		ast.SetRawString(container, "after", after)
-	}
+	p.flushPendingAfter(container, "")
 	return nil
 }
 
@@ -247,13 +223,7 @@ func (p *Parser) collectStatement(stopOnBrace bool) ([]tokenizer.Token, bool, er
 func (p *Parser) buildNode(container ast.Container, tokens []tokenizer.Token) error {
 	trimmed := trimSpaceTokens(tokens)
 	if len(trimmed) == 0 {
-		if spaces := tokensText(p.input, tokens); spaces != "" || p.pendingBefore != "" {
-			after := p.takePendingBefore(container, spaces)
-			if text, ok := ast.LookupRawString(container, "after"); ok {
-				after = text + after
-			}
-			ast.SetRawString(container, "after", after)
-		}
+		p.flushPendingAfter(container, tokensText(p.input, tokens))
 		return nil
 	}
 	leading, body := splitLeadingFormatting(tokens)
@@ -341,12 +311,6 @@ func (p *Parser) buildNode(container ast.Container, tokens []tokenizer.Token) er
 			node := p.makeComment(body[0])
 			ast.SetRawString(node, "before", p.takePendingBefore(container, leadingSpace(p.input, tokens)))
 			ast.AppendParsed(container, node)
-			if end > 0 && tokens[end-1].Kind == ";" {
-				commentEnd := body[0].End
-				if commentEnd+1 < tokens[end-1].End+1 {
-					p.pendingBefore += p.input[commentEnd+1 : tokens[end-1].End+1]
-				}
-			}
 			return nil
 		}
 		if err := p.appendDeclaration(container, rawBody, true, tokens[len(tokens)-1].Start+1); err != nil {
@@ -388,13 +352,9 @@ func (p *Parser) freeSemicolon(container ast.Container, tokens []tokenizer.Token
 	children := container.Children()
 	if len(children) > 0 {
 		prev := children[len(children)-1]
-		if rule, ok := prev.(*ast.Rule); ok {
-			own := tokensText(p.input, tokens)
-			if text, ok := ast.LookupRawString(rule, "ownSemicolon"); ok {
-				ast.SetRawString(rule, "ownSemicolon", text+own)
-			} else {
-				ast.SetRawString(rule, "ownSemicolon", own)
-			}
+		if rule, ok := prev.(*ast.Rule); ok && !ast.HasRaw(rule, "ownSemicolon") {
+			own := p.takePendingBefore(container, tokensText(p.input, tokens))
+			ast.SetRawString(rule, "ownSemicolon", own)
 			// Match PostCSS freeSemicolon: line/column sit on the semicolon token,
 			// while offset is exclusive (one past the semicolon), so a trailing
 			// newline after `} ;` is not part of the rule's source end.
@@ -560,6 +520,10 @@ func (p *Parser) takePendingBefore(_ ast.Container, before string) string {
 		return pending + before
 	}
 	return before
+}
+
+func (p *Parser) flushPendingAfter(container ast.Container, trailing string) {
+	appendRawString(container, "after", p.takePendingBefore(container, trailing))
 }
 
 func splitLeadingFormatting(tokens []tokenizer.Token) (prefix, body []tokenizer.Token) {
