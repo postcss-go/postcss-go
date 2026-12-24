@@ -56,6 +56,11 @@ jobs:
     # Keep the macos-latest check name. GitHub macOS arm64 runners are capacity
     # constrained, so the macOS leg runs on the Intel image instead.
     runs-on: ${{ matrix.runner }}
+    # One hosted macOS job at a time for this ref. Other OS legs stay parallel.
+    concurrency:
+      group: ${{ matrix.runner == 'macos-15-intel' && format('macos-hosted-{0}', github.ref) || format('unit-node-{0}-{1}', github.run_id, matrix.os) }}
+      cancel-in-progress: false
+      queue: max
     env:
       GOFLAGS: -mod=mod
     strategy:
@@ -146,6 +151,11 @@ jobs:
     # Keep the macos-latest check name. GitHub macOS arm64 runners are capacity
     # constrained, so the macOS leg runs on the Intel image instead.
     runs-on: ${{ matrix.runner }}
+    # One hosted macOS job at a time for this ref. Other OS legs stay parallel.
+    concurrency:
+      group: ${{ matrix.runner == 'macos-15-intel' && format('macos-hosted-{0}', github.ref) || format('unit-go-{0}-{1}', github.run_id, matrix.os) }}
+      cancel-in-progress: false
+      queue: max
     env:
       GOFLAGS: -mod=mod
     strategy:

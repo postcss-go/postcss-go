@@ -11,6 +11,11 @@ jobs:
   build:
     name: ci-${{ matrix.tuple }}-build
     runs-on: ${{ matrix.os }}
+    # One hosted macOS job at a time for this ref. Other tuples stay parallel.
+    concurrency:
+      group: ${{ startsWith(matrix.os, 'macos') && format('macos-hosted-{0}', github.ref) || format('native-{0}-{1}', github.run_id, matrix.tuple) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:

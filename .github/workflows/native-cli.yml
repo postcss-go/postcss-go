@@ -52,6 +52,11 @@ jobs:
     # Keep the macos-15 check name. The smoke binary is not architecture-specific,
     # and GitHub macOS arm64 runners are capacity constrained.
     runs-on: ${{ matrix.os }}
+    # One hosted macOS job at a time for this ref. Other OS legs stay parallel.
+    concurrency:
+      group: ${{ startsWith(matrix.os, 'macos') && format('macos-hosted-{0}', github.ref) || format('native-cli-smoke-{0}-{1}', github.run_id, matrix.name) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
