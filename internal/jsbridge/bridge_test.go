@@ -9,6 +9,7 @@ import (
 
 	"github.com/postcss-go/postcss-go/internal/ast"
 	"github.com/postcss-go/postcss-go/internal/csserrors"
+	"github.com/postcss-go/postcss-go/internal/execution"
 	postcss "github.com/postcss-go/postcss-go/internal/postcss"
 	"github.com/postcss-go/postcss-go/internal/sourcemap"
 )
@@ -258,6 +259,32 @@ func TestFromDTOClonesRaws(t *testing.T) {
 	node.RawFormatting()["before"] = "\n  "
 	if raws["before"] != "\n" {
 		t.Fatalf("expected FromDTO to clone raws, got %#v", raws)
+	}
+}
+
+func TestNativeCommand(t *testing.T) {
+	resp := Execute(Request{
+		Command: "native",
+		CSS:     "/* drop */ a { color: red; } b {}",
+		Plugins: []execution.Spec{{Name: "@postcss-go/discard-comments"}, {Name: "@postcss-go/discard-empty"}},
+	})
+	if !resp.OK || resp.Diagnostics == nil || resp.Diagnostics.Mode != "native" {
+		t.Fatalf("native response %#v", resp)
+	}
+	if strings.Contains(resp.CSS, "drop") || strings.Contains(resp.CSS, "b {") {
+		t.Fatalf("plugins did not run: %q", resp.CSS)
+	}
+	blocked := Execute(Request{
+		Command: "native",
+		CSS:     `@import "x.css";`,
+		Plugins: []execution.Spec{{Name: "@postcss-go/import"}},
+	})
+	if blocked.OK || blocked.Error == nil {
+		t.Fatalf("import should be rejected: %#v", blocked)
+	}
+	failed := Execute(Request{Command: "native", CSS: "a{}", Plugins: []execution.Spec{{Name: "missing"}}})
+	if failed.OK || failed.Error == nil {
+		t.Fatalf("unknown plugin: %#v", failed)
 	}
 }
 

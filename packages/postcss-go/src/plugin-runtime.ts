@@ -390,6 +390,10 @@ function attachHandleDiagnostics(
       reason: owner.diagnostics.planReason,
       hydration: owner.diagnostics.hydration,
       visits: owner.diagnostics.visits,
+      boundaryCalls: owner.diagnostics.boundaryCalls,
+      snapshotReads: owner.diagnostics.snapshotReads,
+      snapshotBytes: owner.diagnostics.snapshotBytes,
+      jsWrappers: owner.wrapperCount(),
     },
   });
 }
@@ -582,7 +586,7 @@ function executeHandleSync(
   return result;
 }
 
-async function executeHandleAsync(
+export async function executeHandleAsync(
   owner: SessionOwner,
   plan: ReturnType<typeof planHandleExecution>,
   plugins: ActivePlugin[],
@@ -590,9 +594,12 @@ async function executeHandleAsync(
   options: ProcessFileOptions,
   processor: ResultProcessorFacade | undefined,
   service: HandleExecutionService,
+  finalize = true,
+  initialMessages: PluginResult['messages'] = [],
 ): Promise<PluginResult> {
   const root = owner.root;
   const result = createResult(root, options, plugins, processor);
+  result.messages.push(...initialMessages);
   Object.defineProperty(result, 'root', {
     enumerable: true,
     configurable: false,
@@ -700,7 +707,8 @@ async function executeHandleAsync(
       await runWithFlush(plugin, plugin.OnceExit, root, 'OnceExit', false);
     }
   }
-  await stringifyHandleResult(owner, root, css, options, result, serviceStringify(service), true);
+  if (finalize)
+    await stringifyHandleResult(owner, root, css, options, result, serviceStringify(service), true);
   attachHandleDiagnostics(result, plan, owner);
   return result;
 }
@@ -818,7 +826,7 @@ function preparePluginSync(
   }
 }
 
-async function normalizePlugins(plugins: AcceptedPlugin[]): Promise<ActivePlugin[]> {
+export async function normalizePlugins(plugins: AcceptedPlugin[]): Promise<ActivePlugin[]> {
   const normalized: ActivePlugin[] = [];
   for (const accepted of plugins) {
     normalized.push(...(await normalizeOnePlugin(accepted)));

@@ -52,6 +52,29 @@ func TestNoWorkPreservesCSS(t *testing.T) {
 	}
 }
 
+func TestProcessRejectsStagedModeAndUnknownPlugin(t *testing.T) {
+	if _, err := Call(Process, []byte("a{}"), []byte(`{"mode":"compat","plugins":[]}`)); err == nil || !strings.Contains(err.Error(), "UNSUPPORTED_EXECUTION_MODE") {
+		t.Fatalf("compat error = %v", err)
+	}
+	payload, err := Call(Process, []byte("/* drop */ a { color: red; } b { }"), []byte(`{"plugins":[{"kind":"native","name":"@postcss-go/discard-comments"},{"kind":"native","name":"@postcss-go/discard-empty"}]}`))
+	if err != nil {
+		t.Fatalf("native process: %v", err)
+	}
+	var result processResult
+	if err := json.Unmarshal(payload, &result); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(result.CSS, "drop") || strings.Contains(result.CSS, "b {") {
+		t.Fatalf("plugins did not run: %q", result.CSS)
+	}
+	if result.Diagnostics == nil || result.Diagnostics.Mode != "native" || len(result.Diagnostics.Plugins) != 2 {
+		t.Fatalf("diagnostics = %#v", result.Diagnostics)
+	}
+	if _, err := Call(Process, []byte("a{}"), []byte(`{"plugins":[{"name":"missing"}]}`)); err == nil || !strings.Contains(err.Error(), "UNKNOWN_NATIVE_PLUGIN") {
+		t.Fatalf("unknown plugin error = %v", err)
+	}
+}
+
 func TestCallRejectsInvalidOptions(t *testing.T) {
 	if _, err := Call(Process, []byte("a{}"), []byte("{")); err == nil {
 		t.Fatal("expected bad process options error")

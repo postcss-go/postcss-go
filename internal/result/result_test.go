@@ -1,12 +1,26 @@
 package result
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
 	"github.com/postcss-go/postcss-go/internal/ast"
 	"github.com/postcss-go/postcss-go/internal/sourcemap"
 )
+
+func TestCheckContextHonorsCancellation(t *testing.T) {
+	res := &Result{}
+	if err := res.CheckContext(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res.Context = ctx
+	if err := res.CheckContext(); err == nil {
+		t.Fatal("expected cancelled context")
+	}
+}
 
 func TestResultWarnWarningsAndString(t *testing.T) {
 	root := ast.NewRoot()

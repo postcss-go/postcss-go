@@ -1,4 +1,10 @@
 import {
+  isNativePluginSpec,
+  NativeExecutionError,
+  type NativeProcessOptions,
+  type CssOutput,
+} from '../native-plugin-spec.js';
+import {
   materializePreviousMap,
   normalizeProcessOptions,
   type NormalizeProcessOptionsInput,
@@ -20,6 +26,7 @@ import {
   parseRetained,
   setDefaultHandleBridge,
 } from '../retained-session.js';
+import { assertSupportedSyntax } from '../syntax-options.js';
 import { assertSupportedAst } from '../ast-utils.js';
 import { attachInputMetadata, annotateOwnedInput } from '../input.js';
 import { dispatchProcess } from '../dispatch.js';
@@ -211,6 +218,64 @@ export class BrowserPostcssGoService implements PostcssGoService {
     if (this.handleExports) return true;
     if (this.wasmUrl && this.wasmExecUrl) return true;
     return typeof (globalThis as { postcssGoHandles?: unknown }).postcssGoHandles === 'object';
+  }
+
+  async processNative(css: string, options: NativeProcessOptions): Promise<CssOutput> {
+    if (
+      !options ||
+      !Array.isArray(options.plugins) ||
+      options.plugins.some((p) => !isNativePluginSpec(p))
+    ) {
+      throw new NativeExecutionError('INVALID_PLUGIN_OPTIONS', 'expected nativePlugin descriptors');
+    }
+    assertSupportedSyntax(
+      options as NativeProcessOptions & {
+        parser?: unknown;
+        syntax?: unknown;
+        stringifier?: unknown;
+      },
+    );
+    if (
+      options.map &&
+      typeof options.map === 'object' &&
+      typeof options.map.annotation === 'function'
+    ) {
+      throw new NativeExecutionError(
+        'INVALID_PLUGIN_OPTIONS',
+        'native execution does not accept map callbacks',
+      );
+    }
+    options = materializePreviousMap(options);
+    if (options.plugins.some((p) => p.name === '@postcss-go/import')) {
+      throw new NativeExecutionError(
+        'UNSUPPORTED_CAPABILITY',
+        'filesystem import is unavailable in WASM',
+      );
+    }
+    try {
+      return await this.call<CssOutput>('native', {
+        css,
+        plugins: options.plugins,
+        options: normalizeProcessOptions(
+          options as NormalizeProcessOptionsInput,
+          joinMapAnnotationPath,
+        ),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const prefix = 'postcss-go:native:';
+      const start = message.indexOf(prefix);
+      if (start >= 0) {
+        let data;
+        try {
+          data = JSON.parse(message.slice(start + prefix.length));
+        } catch {
+          throw error;
+        }
+        throw new NativeExecutionError(data.code, data.message, data);
+      }
+      throw error;
+    }
   }
 
   process(css: string, options: ProcessOptions = {}): Promise<ProcessResult> {

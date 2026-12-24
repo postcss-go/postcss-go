@@ -248,6 +248,24 @@ test('normalizeConfiguredPlugins resolves absolute path module ids', async () =>
   expect((loaded?.plugins[0] as { postcssPlugin?: string }).postcssPlugin).toBe('abs-plugin');
 });
 
+test('loadConfig returns an explicit pipeline plan', async () => {
+  const directory = tmp();
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(
+    path.join(directory, 'postcss.config.mjs'),
+    `export default {
+  pipeline: { mode: 'native', plugins: [{ kind: 'native', name: '@postcss-go/discard-empty' }] },
+};`,
+  );
+
+  const loaded = await loadConfig({}, directory);
+  expect(loaded?.pipeline).toMatchObject({
+    mode: 'native',
+    plugins: [{ kind: 'native', name: '@postcss-go/discard-empty' }],
+  });
+  expect(loaded?.plugins).toEqual([]);
+});
+
 test('loadConfig accepts an explicit config file path', async () => {
   const directory = tmp();
   await fs.mkdir(directory, { recursive: true });

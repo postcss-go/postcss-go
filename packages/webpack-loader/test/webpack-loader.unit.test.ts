@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
-import { CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
+import { nativePlugin, CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
 import { afterEach, expect, test } from 'vitest';
 
 import loader, { type PostcssGoLoaderOptions } from '../src/index.js';
@@ -216,6 +216,12 @@ test('forwards build/context dependencies, asset metadata, and plain warnings', 
         content: 'text',
         sourceMap: '{"version":3}',
       });
+      result.messages.push({
+        type: 'asset',
+        file: 'base64.txt',
+        content: Buffer.from('decoded').toString('base64'),
+        encoding: 'base64',
+      } as never);
       result.messages.push({ type: 'asset', file: 'skipped.txt' } as never);
       void root;
     },
@@ -245,6 +251,10 @@ test('forwards build/context dependencies, asset metadata, and plain warnings', 
       file: 'string-map.txt',
       content: 'text',
       sourceMap: '{"version":3}',
+    }),
+    expect.objectContaining({
+      file: 'base64.txt',
+      content: Buffer.from('decoded'),
     }),
   ]);
 });
@@ -494,4 +504,88 @@ test('falls back to NODE_ENV when loader mode is unset', async () => {
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;
   }
+});
+
+test('native pipeline rejects mixed plugins and can run from config', async () => {
+  const directory = createProject();
+  writeFileSync(resolve(directory, 'input.css'), '/*gone*/.child{color:red}');
+  writeFileSync(
+    resolve(directory, 'postcss.config.cjs'),
+    `module.exports = {
+  pipeline: {
+    mode: 'native',
+    plugins: []
+  }
+};
+`,
+  );
+
+  const mixed = await runLoader(
+    createContext(directory, {
+      pipeline: {
+        mode: 'native',
+        plugins: [nativePlugin('@postcss-go/discard-comments')],
+      },
+      postcssOptions: {
+        config: false,
+        plugins: [{ postcssPlugin: 'conflict', Once() {} }],
+      },
+    }),
+    '/*gone*/.child{color:red}',
+  );
+  expect(mixed.error?.message).toMatch(/pipeline cannot be combined/);
+
+  const fromConfig = await runLoader(createContext(directory, {}), '/*gone*/.child{color:red}');
+  expect(fromConfig.error).toBeNull();
+  expect(fromConfig.css).toContain('gone');
+  expect(fromConfig.map).toBeTruthy();
+
+  const withoutMaps = await runLoader(
+    createContext(
+      directory,
+      {
+        sourceMap: false,
+        postcssOptions: { config: false },
+        pipeline: {
+          mode: 'compat',
+          plugins: [
+            nativePlugin('@postcss-go/discard-comments'),
+            {
+              postcssPlugin: 'warn-native',
+              Once(_root, { result }) {
+                result.warn('plain pipeline warning');
+                result.messages.push({ type: 'warning' } as never);
+              },
+            },
+          ],
+        },
+      },
+      { sourceMap: false },
+    ),
+    '/*gone*/.child{color:red}',
+  );
+  expect(withoutMaps.error).toBeNull();
+  expect(withoutMaps.map).toBeUndefined();
+  expect(withoutMaps.css).not.toContain('gone');
+});
+
+test('native pipeline emits import dependencies and maps without AST metadata', async () => {
+  const directory = createProject();
+  writeFileSync(resolve(directory, 'child.css'), '/*gone*/.child{color:red}');
+  const context = createContext(directory, {
+    postcssOptions: { config: false },
+    pipeline: {
+      mode: 'native',
+      plugins: [nativePlugin('@postcss-go/import'), nativePlugin('@postcss-go/discard-comments')],
+    },
+  });
+  const result = await runLoader(context, '@import "./child.css";');
+  expect(result.error).toBeNull();
+  expect(result.css).toContain('.child');
+  expect(result.css).not.toContain('gone');
+  expect(context.dependencies.some((file) => basename(file) === 'child.css')).toBe(true);
+  expect(result.map?.sources).toEqual(
+    expect.arrayContaining([expect.stringMatching(/[/\\]child\.css$/)]),
+  );
+  expect(result.meta).toBeUndefined();
 });

@@ -523,6 +523,23 @@ test('clean packed installation has no PostCSS packages in the dependency tree',
         `}\n`,
     );
     execFileSync(process.execPath, ['smoke.mjs'], { cwd: consumer, encoding: 'utf8' });
+    writeFileSync(
+      resolve(consumer, 'native-smoke.mjs'),
+      `
+      import { createRequire } from 'node:module';
+      import { nativePlugin, processNative, processNativeSync, processPipeline } from '@postcss-go/core';
+      const require = createRequire(import.meta.url);
+      const manifest = require('@postcss-go/core/native-plugins.json');
+      if (!manifest.some(p => p.name === '@postcss-go/discard-empty')) throw new Error('missing manifest');
+      const plugins = [nativePlugin('@postcss-go/discard-empty')];
+      for (const result of [processNativeSync('a{}b{color:red}', {plugins}), await processNative('a{}b{color:red}', {plugins}),
+        await processPipeline('a{}b{color:red}', {mode:'compat', plugins}),
+        await processPipeline('a{}b{color:red}', {mode:'staged', stages:[{kind:'native',plugins}]})]) {
+        if (result.css.includes('a{') || !result.css.includes('color:red') || 'root' in result) throw new Error('native packed smoke failed');
+      }
+    `,
+    );
+    execFileSync(process.execPath, ['native-smoke.mjs'], { cwd: consumer, encoding: 'utf8' });
 
     writeFileSync(
       resolve(consumer, 'smoke.cjs'),

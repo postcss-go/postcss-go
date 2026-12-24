@@ -73,6 +73,9 @@ func TestNativeErrorMessageMarksOnlySyntaxErrors(t *testing.T) {
 	if inputDTO.Input == nil || inputDTO.Input.Source != "" || inputDTO.Input.File != "input.css" {
 		t.Fatalf("native payload must keep input metadata but drop source: %#v", inputDTO.Input)
 	}
+	if got := ErrorMessage(syntaxError); got != message {
+		t.Fatalf("ErrorMessage diverged from nativeErrorMessage: %q", got)
+	}
 }
 
 func TestWriteErrorReportsRequiredCapacity(t *testing.T) {
