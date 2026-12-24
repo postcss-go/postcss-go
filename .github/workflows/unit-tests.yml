@@ -53,16 +53,21 @@ permissions:
 jobs:
   node-tests:
     name: TypeScript Tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # Keep the macos-latest check name. GitHub macOS arm64 runners are capacity
+    # constrained, so the macOS leg runs on the Intel image instead.
+    runs-on: ${{ matrix.runner }}
     env:
       GOFLAGS: -mod=mod
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
+        include:
+          - os: ubuntu-latest
+            runner: ubuntu-latest
+          - os: macos-latest
+            runner: macos-15-intel
+          - os: windows-latest
+            runner: windows-latest
 
     steps:
       - name: Checkout
@@ -138,16 +143,21 @@ jobs:
 
   go-tests:
     name: Go Tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # Keep the macos-latest check name. GitHub macOS arm64 runners are capacity
+    # constrained, so the macOS leg runs on the Intel image instead.
+    runs-on: ${{ matrix.runner }}
     env:
       GOFLAGS: -mod=mod
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
+        include:
+          - os: ubuntu-latest
+            runner: ubuntu-latest
+          - os: macos-latest
+            runner: macos-15-intel
+          - os: windows-latest
+            runner: windows-latest
 
     steps:
       - name: Checkout
