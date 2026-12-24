@@ -104,10 +104,14 @@ export async function processWithGoEngine(
         throw new Error('pipeline cannot be combined with config plugins');
       const output = await processPipeline(inputCss, {
         ...config.pipeline,
+        // Forwarded so unsupported extension points fail instead of being ignored.
+        parser: options.parser,
+        syntax: options.syntax,
+        stringifier: options.stringifier,
         from: options.from,
         to: options.to,
         map: options.map,
-      } as PipelineOptions);
+      } as unknown as PipelineOptions);
       return toCliResult(
         output.css,
         output.map,

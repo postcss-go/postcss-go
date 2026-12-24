@@ -53,6 +53,13 @@ func (s *Session) Query(handle Handle, kind, optionsJSON string) (string, error)
 		}
 	}
 	switch kind {
+	case "input":
+		source := node.Source()
+		if source == nil || source.Input == nil {
+			return "null", nil
+		}
+		encoded, err := json.Marshal(map[string]string{"css": source.Input.CSS, "file": source.Input.File})
+		return string(encoded), err
 	case "root":
 		return s.encodeHandle(s.Identity(node.Root()))
 	case "next":

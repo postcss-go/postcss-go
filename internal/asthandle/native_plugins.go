@@ -70,7 +70,9 @@ func (s *Session) nativePlugin(node ast.Node, raw string) (string, error) {
 			return "", fmt.Errorf("invalid native plugin instance")
 		}
 		count := len(instance.Result.AllMessages())
-		changed, err := s.captureNative(instance.Plugin.Tracked, func() error { return instance.Invoke(req.Event, node) })
+		// Whole-tree hooks may restructure nodes the journal does not observe.
+		journal := instance.Plugin.Tracked && !isWholeTreeEvent(req.Event)
+		changed, err := s.captureNative(journal, func() error { return instance.Invoke(req.Event, node) })
 		if err != nil {
 			return "", err
 		}
@@ -81,6 +83,14 @@ func (s *Session) nativePlugin(node ast.Node, raw string) (string, error) {
 	}
 	encoded, err := json.Marshal(response)
 	return string(encoded), err
+}
+
+func isWholeTreeEvent(event string) bool {
+	switch event {
+	case "Once", "OnceExit", "Root", "RootExit":
+		return true
+	}
+	return false
 }
 
 // Legacy whole-tree hooks use one boundary snapshot comparison. Tracked hooks
@@ -98,6 +108,7 @@ func (s *Session) captureNative(tracked bool, run func() error) ([]Handle, error
 			}
 		}
 	}
+	s.startObserving()
 	s.nativeMutations = map[Handle]struct{}{}
 	defer func() { s.nativeMutations = nil }()
 	if err := run(); err != nil {

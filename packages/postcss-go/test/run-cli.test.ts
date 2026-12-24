@@ -457,6 +457,35 @@ test('runCLI --ext appends an extension for extensionless outputs', async () => 
   expect(exit).not.toHaveBeenCalled();
 });
 
+test('runCLI --use rejects a config pipeline instead of dropping it', async () => {
+  const exit = mockExit();
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const directory = tmp();
+  const input = await writeCss(directory, 'in.css', 'a {}\nb { color: red }\n');
+  await fs.writeFile(
+    path.join(directory, 'postcss.config.mjs'),
+    `export default {
+      pipeline: { mode: 'native', plugins: [] },
+    };`,
+  );
+
+  await expect(
+    runCLI([
+      input,
+      '-o',
+      path.join(directory, 'out.css'),
+      '--no-map',
+      '-u',
+      path.resolve('test/fixtures/plugins/to-blue.mjs'),
+    ]),
+  ).rejects.toThrow(/process\.exit:1/);
+
+  expect(error.mock.calls.flat().join('\n')).toMatch(
+    /pipeline cannot be combined with config plugins/,
+  );
+  expect(exit).toHaveBeenCalledWith(1);
+});
+
 test('runCLI --use keeps config options and replaces only plugins', async () => {
   const exit = mockExit();
   const directory = tmp();

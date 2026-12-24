@@ -84,7 +84,7 @@ func TestLoadErrorPathsAndGroupedConditions(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := load(root, &result.Result{Root: root, Context: ctx}, map[string]bool{}); err == nil {
+	if err := inline(root, &result.Result{Root: root, Context: ctx}); err == nil {
 		t.Fatal("cancelled load")
 	}
 
@@ -100,7 +100,7 @@ func TestLoadErrorPathsAndGroupedConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	conditioned.Nodes[0].(*ast.AtRule).Params = `"part.css" supports(display:grid`
-	if err := load(conditioned, &result.Result{Root: conditioned}, map[string]bool{}); err == nil {
+	if err := inline(conditioned, &result.Result{Root: conditioned}); err == nil {
 		t.Fatal("load invalid condition")
 	}
 	link := filepath.Join(dir, "link.css")

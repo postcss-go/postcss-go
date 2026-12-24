@@ -45,14 +45,18 @@ type Session struct {
 	nativeMutations map[Handle]struct{}
 	nativePlugins   map[uint32]*execution.Instance
 	nextPlugin      uint32
-	slots           map[uint32]slotRecord
-	nextNode        uint32
-	nextCursor      uint32
-	byNode          map[ast.Node]uint32
-	root            Handle
-	closed          bool
-	cursors         map[uint32]*cursor
-	dirty           map[Handle]struct{}
+	observing       bool
+	// parsedInputs are the inputs present right after parsing. Nodes from any
+	// other input arrived later (an inlined @import) and are reported per node.
+	parsedInputs map[*sourcemap.Input]bool
+	slots        map[uint32]slotRecord
+	nextNode     uint32
+	nextCursor   uint32
+	byNode       map[ast.Node]uint32
+	root         Handle
+	closed       bool
+	cursors      map[uint32]*cursor
+	dirty        map[Handle]struct{}
 }
 
 type cursor struct {
@@ -76,6 +80,13 @@ func ParseWithOptions(css string, options sourcemap.Options) (*Session, Handle, 
 		return nil, 0, err
 	}
 	session.root = session.Identity(root)
+	session.parsedInputs = map[*sourcemap.Input]bool{}
+	_ = ast.Walk(root, func(node ast.Node) error {
+		if source := node.Source(); source != nil && source.Input != nil {
+			session.parsedInputs[source.Input] = true
+		}
+		return nil
+	})
 	return session, session.root, nil
 }
 
@@ -133,19 +144,38 @@ func (s *Session) internTree(n ast.Node) error {
 		s.nextNode++
 		s.slots[s.nextNode] = slotRecord{live: true, node: node}
 		s.byNode[node] = s.nextNode
-		id := Handle(s.nextNode)
-		if observed, ok := node.(interface{ SetMutationObserver(func()) }); ok {
-			observed.SetMutationObserver(func() {
-				if s.nativeMutations != nil {
-					s.nativeMutations[id] = struct{}{}
-				}
-			})
+		if s.observing {
+			s.observe(Handle(s.nextNode), node)
 		}
 		if s.nativeMutations != nil {
-			s.nativeMutations[id] = struct{}{}
+			s.nativeMutations[Handle(s.nextNode)] = struct{}{}
 		}
 	}
 	return nil
+}
+
+func (s *Session) observe(id Handle, node ast.Node) {
+	if observed, ok := node.(interface{ SetMutationObserver(func()) }); ok {
+		observed.SetMutationObserver(func() {
+			if s.nativeMutations != nil {
+				s.nativeMutations[id] = struct{}{}
+			}
+		})
+	}
+}
+
+// startObserving installs the dirty journal the first time a native plugin is
+// prepared, so sessions without native plugins pay nothing for it.
+func (s *Session) startObserving() {
+	if s.observing {
+		return
+	}
+	s.observing = true
+	for id, slot := range s.slots {
+		if slot.live {
+			s.observe(Handle(id), slot.node)
+		}
+	}
 }
 
 func (s *Session) intern(n ast.Node) (Handle, error) {

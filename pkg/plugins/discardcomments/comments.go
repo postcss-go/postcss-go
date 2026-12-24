@@ -51,6 +51,10 @@ func parseComments(input string) []commentToken {
 				pos += 2
 				continue
 			}
+			if end := unquotedURLEnd(input, pos); end > 0 {
+				pos = end
+				continue
+			}
 			if char == '"' {
 				state = stateDouble
 			} else if char == '\'' {
@@ -89,6 +93,34 @@ func parseComments(input string) []commentToken {
 		tokens = append(tokens, commentToken{kind: tokenText, start: tokenStart, end: length})
 	}
 	return tokens
+}
+
+// unquotedURLEnd returns the offset just past an unquoted url(...) starting at
+// pos, or 0. Its contents are not comments even when they contain "/*".
+func unquotedURLEnd(input string, pos int) int {
+	if len(input)-pos < 4 || !strings.EqualFold(input[pos:pos+4], "url(") || pos > 0 && isNameByte(input[pos-1]) {
+		return 0
+	}
+	i := pos + 4
+	for i < len(input) && strings.IndexByte(" \t\n\r\f", input[i]) >= 0 {
+		i++
+	}
+	if i < len(input) && (input[i] == '"' || input[i] == '\'') {
+		return 0
+	}
+	for ; i < len(input); i++ {
+		switch input[i] {
+		case '\\':
+			i++
+		case ')':
+			return i + 1
+		}
+	}
+	return 0
+}
+
+func isNameByte(c byte) bool {
+	return c == '-' || c == '_' || c >= 0x80 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 func replaceComments(source string, remover *remover, separator string) string {

@@ -100,13 +100,6 @@ func TestFlattenErrorPathsAndHelpers(t *testing.T) {
 		t.Fatal("nested container flatten error")
 	}
 
-	rule := ast.NewRule(".seg")
-	rule.Append(ast.NewDeclaration("color", "red"))
-	nodes := segmentNodes([]ast.Node{rule, ast.NewComment("x")})
-	if len(nodes) != 1 {
-		t.Fatalf("segment nodes %#v", nodes)
-	}
-
 	bubbled, err := processor.ParseInput(`.a { @media screen { color:red } }`, processor.Options{})
 	if err != nil {
 		t.Fatal(err)

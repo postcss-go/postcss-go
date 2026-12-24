@@ -1,10 +1,14 @@
 package execution_test
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/postcss-go/postcss-go/internal/ast"
+	"github.com/postcss-go/postcss-go/internal/csserrors"
 	"github.com/postcss-go/postcss-go/internal/execution"
 	"github.com/postcss-go/postcss-go/internal/pluginregistry"
 	"github.com/postcss-go/postcss-go/internal/processor"
@@ -50,6 +54,26 @@ func TestPrepareInstanceRunsPrepareAndReportsHookErrors(t *testing.T) {
 	}
 	if err := instance.Invoke("OnceExit", parsed); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInvokeKeepsImportedSyntaxErrors(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bad.css"), []byte("a{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := processor.ParseInput(`@import "./bad.css";`, processor.Options{From: filepath.Join(dir, "in.css")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := execution.PrepareInstance(execution.Spec{Name: "@postcss-go/import"}, parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = instance.Invoke("Once", parsed)
+	var syntax *csserrors.SyntaxError
+	if !errors.As(err, &syntax) {
+		t.Fatalf("got %v, want CssSyntaxError", err)
 	}
 }
 

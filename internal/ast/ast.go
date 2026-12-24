@@ -79,12 +79,12 @@ type Container interface {
 
 type BaseNode struct {
 	mutationObserver func()
-	clean            bool
 	revision         uint64
 	parent           Container
 	rng              SourceRange
 	src              sourcemap.Location
 	hasSrc           bool
+	clean            bool
 	rawFlags         rawFlag
 	rawSemicolon     bool
 	rawBefore        string

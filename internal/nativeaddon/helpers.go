@@ -32,6 +32,9 @@ func WriteErrorBytes(buf []byte, err error) int {
 	return copy(buf, message)
 }
 
+// ErrorMessage is the structured text reported for err across the C ABI.
+func ErrorMessage(err error) string { return nativeErrorMessage(err) }
+
 func nativeErrorMessage(err error) string {
 	var syntaxError *csserrors.SyntaxError
 	if !errors.As(err, &syntaxError) {

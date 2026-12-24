@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -68,7 +69,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if err := api.ValidateNative(conf.Plugins); err != nil {
 		return err
 	}
-	css, err := io.ReadAll(input)
+	css, err := readAll(ctx, input)
 	if err != nil {
 		return err
 	}
@@ -107,16 +108,70 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return writeFile(*output, []byte(result.CSS))
 }
 
-func writeFile(name string, data []byte) error {
+// readAll returns as soon as ctx is cancelled, even if the reader is blocked.
+func readAll(ctx context.Context, r io.Reader) ([]byte, error) {
+	type read struct {
+		data []byte
+		err  error
+	}
+	done := make(chan read, 1)
+	go func() {
+		data, err := io.ReadAll(r)
+		done <- read{data, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, &api.NativeExecutionError{Code: "PROCESS_CANCELLED", Message: ctx.Err().Error()}
+	case result := <-done:
+		return result.data, result.err
+	}
+}
+
+// writeFile replaces name atomically, so a failed or interrupted write cannot
+// truncate it. Symlinks are followed and existing permissions are kept.
+func writeFile(name string, data []byte) (err error) {
 	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(name, data, 0644)
+	if resolved, err := filepath.EvalSymlinks(name); err == nil {
+		name = resolved
+	}
+	existing, statErr := os.Lstat(name)
+	// Devices, pipes and dangling symlinks cannot be replaced by renaming.
+	if statErr == nil && !existing.Mode().IsRegular() {
+		return os.WriteFile(name, data, 0644)
+	}
+	temp := fmt.Sprintf("%s.%d.tmp", name, rand.Uint64())
+	file, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(temp)
+		}
+	}()
+	_, err = file.Write(data)
+	if err == nil && statErr == nil {
+		err = file.Chmod(existing.Mode().Perm())
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(temp, name)
 }
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	// Restore default handling so a second interrupt always terminates.
+	context.AfterFunc(ctx, stop)
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		var native *api.NativeExecutionError
 		if errors.As(err, &native) {

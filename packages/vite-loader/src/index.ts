@@ -88,12 +88,23 @@ export default function postcssGoVitePlugin(options: PostcssGoVitePluginOptions 
             throw new Error('pipeline cannot be combined with postcssOptions/config plugins');
           const output = await processPipeline(content, {
             ...pipeline,
+            parser: processOptions.parser,
+            syntax: processOptions.syntax,
+            stringifier: processOptions.stringifier,
             from: processOptions.from,
             to: processOptions.to,
             map: processOptions.map,
-          } as PipelineOptions);
-          for (const message of output.messages)
-            if (message.type === 'warning') this.warn(message.text ?? 'native plugin warning');
+          } as unknown as PipelineOptions);
+          emitWarnings(
+            this,
+            output.messages
+              .filter((message) => message.type === 'warning')
+              .map((message) => ({
+                ...message,
+                text: message.text ?? 'native plugin warning',
+              })) as unknown as Warning[],
+            file,
+          );
           emitMessages(this, output.messages as ResultMessage[]);
           const map =
             output.map && useSourceMap

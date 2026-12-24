@@ -8,6 +8,8 @@ import { joinMapAnnotationPath } from '@postcss-go/shared/map-path';
 import { CssSyntaxError } from './errors.js';
 import { runBulkProcess, runBulkProcessSync, throwStructuredSyntaxError } from './native.js';
 import { assertSupportedSyntax } from './syntax-options.js';
+import type { SourcePosition } from './types.js';
+import { Warning } from './warning.js';
 
 export * from './native-plugin-spec.js';
 import {
@@ -104,7 +106,16 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
   const specs = groups.flat().filter(isNativePluginSpec);
   // Validate the transport request and syntax before opening the AST session.
   const processOptions = materializePreviousMap(options);
-  encodeNativeRequest({ ...processOptions, plugins: specs });
+  const { map } = processOptions;
+  encodeNativeRequest({
+    ...processOptions,
+    // The session path runs annotation callbacks in JavaScript.
+    map:
+      map && typeof map === 'object' && typeof map.annotation === 'function'
+        ? { ...map, annotation: false }
+        : map,
+    plugins: specs,
+  });
   const [{ createNativeService }, { SessionOwner }, runtime, { planHandleExecution }, protocol] =
     await Promise.all([
       import('./native.js'),
@@ -157,7 +168,7 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
             }>(owner.session.rootHandle, 'nativePlugin', { action: 'prepare', spec: plugin });
             instances.push(prepared.id);
             owner.refreshNative(prepared.changed ?? []);
-            result.messages.push(...((prepared.messages ?? []) as never[]));
+            result.messages.push(...toResultMessages(prepared.messages));
             const listeners: Record<string, unknown> = {};
             for (const event of prepared.events) {
               const callback = (node: import('./ast.js').Node) => {
@@ -170,7 +181,7 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
                   messages?: ProcessingMessage[];
                 }>(id, 'nativePlugin', { action: 'invoke', id: prepared.id, event });
                 owner.refreshNative(output.changed ?? []);
-                result.messages.push(...((output.messages ?? []) as never[]));
+                result.messages.push(...toResultMessages(output.messages));
               };
               const split = event.indexOf(':');
               if (split < 0) listeners[event] = callback;
@@ -249,6 +260,23 @@ export async function processPipeline(css: string, options: PipelineOptions): Pr
     }
     owner.close();
   }
+}
+
+/** JS plugins expect warnings to be Warning instances, not wire records. */
+function toResultMessages(messages: ProcessingMessage[] = []): never[] {
+  return messages.map((message) => {
+    if (message.type !== 'warning') return message;
+    const { text, plugin, file, line, column, endLine, endColumn } = message;
+    // Wire positions carry no offset; Warning only reads line and column.
+    const at = (row: unknown, col: unknown) =>
+      row ? ({ line: Number(row), column: Number(col) } as SourcePosition) : undefined;
+    return new Warning(String(text ?? ''), {
+      plugin: plugin as string | undefined,
+      ...(file ? { file } : {}),
+      start: at(line, column),
+      end: at(endLine, endColumn),
+    });
+  }) as never[];
 }
 
 function encodeNativeRequest(options: NativeProcessOptions): string {

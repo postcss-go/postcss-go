@@ -44,6 +44,8 @@ type Snapshot = {
   important?: boolean;
   raws: Node['raws'];
   source?: NonNullable<Node['source']>;
+  /** Set when the node was parsed from another file, such as an inlined @import. */
+  inputFile?: string;
 };
 
 type PendingPatch = { id: number; field: HandleField; value: string };
@@ -243,6 +245,8 @@ export class SessionOwner {
   private readonly childrenCache = new Map<number, Node[]>();
   private readonly rawsCache = new Map<number, Node['raws']>();
   private readonly input: Input;
+  /** Inputs of inlined @import files, keyed by file name. */
+  private readonly importedInputs = new Map<string, Input>();
   private readonly readCache = new WeakMap<object, object>();
   private readonly targets = new WeakMap<Node, Node>();
   private pending: PendingPatch[] = [];
@@ -329,12 +333,46 @@ export class SessionOwner {
     return this.node(this.materialize(input));
   }
 
+  /** Wrappers copy scalar fields when created; refresh them after a native write. */
+  private syncWrapperFields(id: number): void {
+    const wrapper = this.wrappers.get(id);
+    const row = this.snapshots.get(id);
+    const target = wrapper && this.targets.get(wrapper);
+    if (!target || !row) return;
+    for (const key of Object.keys(SCALAR_FIELDS[row.type] ?? {})) {
+      Reflect.set(
+        target,
+        key,
+        key === 'important' ? Boolean(row.important) : (row[key as 'value'] ?? ''),
+      );
+    }
+    if (row.type === 'atrule') Reflect.set(target, 'block', row.block ?? false);
+  }
+
+  private importedInput(id: number, file: string): Input {
+    let input = this.importedInputs.get(file);
+    if (!input) {
+      const data = this.session.query<{ css: string; file: string }>(id, 'input');
+      input = new Input(data.css, { from: data.file });
+      input.fromOffset(0); // Initialize the read cache before protecting it.
+      input = immutable(input, this.readCache);
+      this.importedInputs.set(file, input);
+    }
+    return input;
+  }
+
   /** Refresh nodes changed by a native whole-tree hook, preserving wrappers. */
   refreshNative(ids: number[]): void {
     this.diagnostics.boundaryCalls += 1;
     for (const id of ids) this.ensureSnapshot(id);
     this.invalidate(...ids);
-    for (const id of ids) Node.prototype.markDirty.call(this.node(id));
+    for (const id of ids) {
+      this.syncWrapperFields(id);
+      const wrapper = this.wrappers.get(id);
+      const binding = wrapper && wrapperBindings.get(wrapper);
+      if (binding) binding.source = undefined;
+      Node.prototype.markDirty.call(this.node(id));
+    }
   }
 
   /** Record one Go→JS snapshot payload for A20 boundary/snapshot counters. */
@@ -430,7 +468,12 @@ export class SessionOwner {
         // Parsed arenas always expose the session Input. Empty intern arenas
         // only keep an input that was copied from the constructed node.
         const input =
-          explicitInput ?? (owner.input.css || owner.input.file ? owner.input : undefined);
+          explicitInput ??
+          (liveRow.inputFile
+            ? owner.importedInput(currentId, liveRow.inputFile)
+            : owner.input.css || owner.input.file
+              ? owner.input
+              : undefined);
         const located = {
           ...liveRow.source,
           ...(liveRow.source.start ? { start: { ...liveRow.source.start } } : {}),

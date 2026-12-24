@@ -97,13 +97,22 @@ async function runLoader(
       throw new Error('pipeline cannot be combined with postcssOptions/config plugins');
     const output = await processPipeline(String(content), {
       ...pipeline,
+      parser: processOptions.parser,
+      syntax: processOptions.syntax,
+      stringifier: processOptions.stringifier,
       from: processOptions.from,
       to: processOptions.to,
       map: processOptions.map,
-    } as PipelineOptions);
-    for (const message of output.messages)
-      if (message.type === 'warning')
-        loaderContext.emitWarning(new Error(message.text ?? 'native plugin warning'));
+    } as unknown as PipelineOptions);
+    emitWarnings(
+      loaderContext,
+      output.messages
+        .filter((message) => message.type === 'warning')
+        .map((message) => ({
+          ...message,
+          text: message.text ?? 'native plugin warning',
+        })) as unknown as Warning[],
+    );
     emitMessages(loaderContext, output.messages as ResultMessage[]);
     const map = output.map ? (JSON.parse(output.map) as SourceMapJson) : undefined;
     return {

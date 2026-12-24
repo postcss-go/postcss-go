@@ -42,7 +42,13 @@ func (v NodeView) Append(children ...NodeView) error {
 		}
 	}
 	for _, child := range children {
+		previous := child.node.Parent()
 		c.Append(child.node)
+		if previous != nil {
+			ast.MarkDirty(previous)
+		}
+		// As in PostCSS, an inserted subtree is visited again at its new position.
+		_ = ast.Walk(child.node, func(node ast.Node) error { ast.MarkDirty(node); return nil })
 	}
 	ast.MarkDirty(v.node)
 	return nil

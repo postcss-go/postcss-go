@@ -2,6 +2,9 @@
 package nested
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/postcss-go/postcss-go/internal/ast"
 	"github.com/postcss-go/postcss-go/internal/pluginregistry"
 	"github.com/postcss-go/postcss-go/internal/processor"
@@ -12,10 +15,12 @@ import (
 const Name = "@postcss-go/nested"
 
 func Descriptor() pluginregistry.Descriptor {
-	return pluginregistry.Descriptor{Name: Name, Version: "0.1.0", UpstreamPackage: "postcss-nested", UpstreamVersion: "8.0.1", Modes: []string{"native", "staged", "compat"}, Synchronous: true, Defaults: map[string]any{}, Differences: []string{"Sass-style nesting with media/supports/container/layer bubbling; no custom bubble/unwrap or at-root options."}, Factory: func(map[string]any) (processor.Plugin, error) { return Plugin(), nil }}
+	return pluginregistry.Descriptor{Name: Name, Version: "0.1.0", UpstreamPackage: "postcss-nested", UpstreamVersion: "8.0.1", Modes: []string{"native", "staged", "compat"}, Synchronous: true, Defaults: map[string]any{}, Differences: []string{"Sass-style nesting with media/supports/container/layer/starting-style bubbling and document/font-face/keyframes unwrapping; no custom bubble/unwrap options, and @at-root inside a rule is an error."}, Factory: func(map[string]any) (processor.Plugin, error) { return Plugin(), nil }}
 }
 func Plugin() processor.Plugin {
-	return processor.Plugin{Name: Name, Visitor: processor.Visitor{OnceExit: func(root *ast.Root, res *result.Result) error { return flatten(root, res) }}}
+	// Root runs after every Once hook (so imports are inlined) and before any
+	// Rule listener, and runs again if a later plugin dirties the tree.
+	return processor.Plugin{Name: Name, Tracked: true, Visitor: processor.Visitor{Root: func(root *ast.Root, res *result.Result) error { return flatten(root, res) }}}
 }
 func flatten(container ast.Container, res *result.Result) error {
 	for _, node := range append([]ast.Node(nil), container.Children()...) {
@@ -31,16 +36,7 @@ func flatten(container ast.Container, res *result.Result) error {
 			}
 			continue
 		}
-		needsFlatten := false
-		for _, child := range rule.Nodes {
-			if _, ok := child.(*ast.Rule); ok {
-				needsFlatten = true
-			}
-			if a, ok := child.(*ast.AtRule); ok && bubble(a.Name) {
-				needsFlatten = true
-			}
-		}
-		if !needsFlatten {
+		if !needsFlatten(rule) {
 			continue
 		}
 		output := []ast.Node{}
@@ -55,7 +51,6 @@ func flatten(container ast.Container, res *result.Result) error {
 				segment.Raws = ast.CloneRaws(rule.RawFormattingReadOnly())
 			}
 		}
-		changed := false
 		for _, child := range append([]ast.Node(nil), rule.Nodes...) {
 			if nested, ok := child.(*ast.Rule); ok {
 				flush()
@@ -65,10 +60,18 @@ func flatten(container ast.Container, res *result.Result) error {
 				}
 				nested.Selector = selector
 				output = append(output, nested)
-				changed = true
 				continue
 			}
-			if at, ok := child.(*ast.AtRule); ok && bubble(at.Name) {
+			at, isAtRule := child.(*ast.AtRule)
+			if isAtRule && strings.EqualFold(at.Name, "at-root") {
+				return fmt.Errorf("unsupported nesting construct: @at-root")
+			}
+			if isAtRule && at.HasBlock() && unwrap(at.Name) {
+				flush()
+				output = append(output, at)
+				continue
+			}
+			if isAtRule && at.HasBlock() && bubble(at.Name) {
 				flush()
 				inner := ast.NewRule(rule.Selector)
 				inner.SetSource(rule.Source())
@@ -77,16 +80,11 @@ func flatten(container ast.Container, res *result.Result) error {
 				at.RemoveAll()
 				at.Append(inner)
 				output = append(output, at)
-				changed = true
 				continue
 			}
 			segment.Append(child)
 		}
 		flush()
-		if !changed {
-			rule.Append(segmentNodes(output)...)
-			continue
-		}
 		if err := rule.ReplaceWith(output...); err != nil {
 			return err
 		}
@@ -102,32 +100,35 @@ func flatten(container ast.Container, res *result.Result) error {
 		}
 		// Newly expanded nested rules can themselves contain nesting.
 		for _, n := range output {
-			if r, ok := n.(*ast.Rule); ok {
-				has := false
-				for _, c := range r.Nodes {
-					if _, ok := c.(*ast.Rule); ok {
-						has = true
-					}
-					if a, ok := c.(*ast.AtRule); ok && bubble(a.Name) {
-						has = true
-					}
-				}
-				if has {
-					return flatten(container, res)
-				}
+			if r, ok := n.(*ast.Rule); ok && needsFlatten(r) {
+				return flatten(container, res)
 			}
 		}
 	}
 	return nil
 }
-func segmentNodes(nodes []ast.Node) []ast.Node {
-	out := []ast.Node{}
-	for _, n := range nodes {
-		if r, ok := n.(*ast.Rule); ok {
-			out = append(out, r.Nodes...)
+func needsFlatten(rule *ast.Rule) bool {
+	for _, child := range rule.Nodes {
+		switch n := child.(type) {
+		case *ast.Rule:
+			return true
+		case *ast.AtRule:
+			// Statement forms such as "@layer a, b;" stay where they are.
+			if strings.EqualFold(n.Name, "at-root") || n.HasBlock() && (bubble(n.Name) || unwrap(n.Name)) {
+				return true
+			}
 		}
 	}
-	return out
+	return false
+}
+
+// unwrap lists at-rules that move out of the parent rule without its selector.
+func unwrap(name string) bool {
+	switch strings.ToLower(name) {
+	case "document", "font-face", "keyframes", "-webkit-keyframes", "-moz-keyframes":
+		return true
+	}
+	return false
 }
 func bubble(name string) bool {
 	return name == "media" || name == "supports" || name == "container" || name == "layer" || name == "starting-style"

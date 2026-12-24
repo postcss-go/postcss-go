@@ -38,6 +38,8 @@ func (r *Result) Emit(message Message) {
 }
 
 func (r *Result) syncWarnings() {
+	// A plugin may replace or filter Messages; already emitted events remain.
+	r.warningCursor = min(r.warningCursor, len(r.Messages))
 	for r.warningCursor < len(r.Messages) {
 		w := r.Messages[r.warningCursor]
 		r.warningCursor++

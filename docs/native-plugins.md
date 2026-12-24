@@ -135,13 +135,19 @@ a namespaced implementation with declared differences, not a drop-in claim.
 
 ### `@postcss-go/nested`
 
+Flattening runs after every `Once` hook and before any `Rule` listener, wherever
+the plugin is listed, and runs again if a later plugin adds nesting. Unlike
+postcss-nested, a JS `Rule` listener listed before it also sees flattened rules.
+
 A subset compared against `postcss-nested` 8.0.1: Sass-style descendant and `&`
 selectors, selector lists, deeper nesting, declaration order, and bubbling
 `media`, `supports`, `container`, `layer`, `starting-style`. Multiple `&` in a
 child use the same selected parent, matching postcss-nested. Attribute/string
 ampersands are preserved. No options.
 
-Custom bubble/unwrap options, `@at-root`, keyframe unwrapping and full Sass
+`document`, `font-face` and `keyframes` rules move out of their parent rule.
+Statement at-rules such as `@layer a, b;` stay where they are. `@at-root` inside
+a rule is an error. Custom bubble/unwrap options and full Sass
 semantics are not implemented. Generated formatting may differ from upstream;
 fixtures compare selector lists, declarations, conditions and order. Original
 source locations are retained for output maps. It is not a CSS-standard
@@ -150,23 +156,30 @@ source locations are retained for output maps. It is not a CSS-standard
 ### `@postcss-go/import`
 
 A filesystem subset compared against `postcss-import` 16.1.1. Resolves local
-paths, optional `.css`, `node_modules` package `style` then `main`, and
-`index.css`. Paths are canonicalized; cycles produce an error. Direct and
-transitive imports emit dependency messages. Each call reads current files;
-there is no cross-task cache to become stale.
+paths, optional `.css`, `node_modules` package `style`, a `main` ending in
+`.css`, then `index.css`. Paths are canonicalized; cycles produce an error. A
+file is included once per condition chain (anonymous layers are never merged),
+and expansion is capped at 10000 files. Each file emits one dependency message.
+Each call reads current files; there is no cross-task cache to become stale.
 
 Layer/supports/media conditions are preserved, with media outermost. Imported
 sources and previous maps are parsed with their own filenames. Remote URLs
-remain as imports. No options. Differences: no content deduplication, JS
-resolver callback, package exports map, charset normalization, escaped import
-filenames, or upstream misplaced-import warning policy. Browser hosts reject
+remain as imports and are moved ahead of inlined rules; inherited conditions are
+appended to them, and combinations that cannot be written on one `@import` are
+errors. One `@charset` is kept at the top; conflicting charsets are errors.
+Imports that follow other rules are left in place with a warning. No options.
+Differences: relative `url()` values are not rewritten, identical content in
+different files is not deduplicated, and there is no JS resolver callback,
+package exports map or escaped import filename support. Browser hosts reject
 this plugin; they do not attempt to emulate a filesystem.
 
 ## Implementation boundaries
 
-- Shipped native plugins use whole-tree `Once`/`OnceExit` hooks. Their legacy
-  struct edits are reconciled at that hook boundary. Tracked per-node hooks
-  use a dirty journal; they do not snapshot the entire tree per callback.
+- Most shipped native plugins use whole-tree `Once`/`OnceExit` hooks. Their
+  legacy struct edits are reconciled at that hook boundary.
+  `@postcss-go/nested` flattens on a tracked `Root` hook so later `Rule`
+  listeners see expanded selectors. Tracked per-node hooks use a dirty
+  journal; they do not snapshot the entire tree per callback.
 - `pkg/csssyntax` provides lossless tokens, balanced groups, byte positions,
   selector-list splitting and parent-selector expansion. It is a foundation,
   not a full replacement for selector/value semantic parser libraries.

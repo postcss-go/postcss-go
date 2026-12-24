@@ -13,6 +13,8 @@ import "C"
 
 import (
 	"encoding/json"
+	"fmt"
+	"github.com/postcss-go/postcss-go/internal/execution"
 	"github.com/postcss-go/postcss-go/internal/sourcemap"
 	"github.com/postcss-go/postcss-go/internal/stringifier"
 	"io"
@@ -21,6 +23,7 @@ import (
 	"unsafe"
 
 	"github.com/postcss-go/postcss-go/internal/asthandle"
+	"github.com/postcss-go/postcss-go/internal/nativeaddon"
 )
 
 var handleSessions asthandle.Registry
@@ -41,8 +44,9 @@ func pcgoHandleSessionCount() C.uint { return C.uint(handleSessions.Len()) }
 func handleFail(out *C.pcgoHandleError, err error) C.int {
 	if out != nil {
 		out.code = C.uint(asthandle.ErrorStatus(err))
-		out.message = C.CString(err.Error())
-		out.length = C.size_t(len(err.Error()))
+		message := nativeaddon.ErrorMessage(err)
+		out.message = C.CString(message)
+		out.length = C.size_t(len(message))
 	}
 	return -1
 }
@@ -689,7 +693,13 @@ func pcgoHandleStringifyBuilder(sessionID C.uint, handle C.uint, buf *C.char, ca
 }
 
 //export pcgoHandleQuery
-func pcgoHandleQuery(sessionID C.uint, handle C.uint, kind *C.char, kindLen C.int, optionsJSON *C.char, optionsLen C.int, buf *C.char, capacity C.int, errorOut *C.pcgoHandleError) C.int {
+func pcgoHandleQuery(sessionID C.uint, handle C.uint, kind *C.char, kindLen C.int, optionsJSON *C.char, optionsLen C.int, buf *C.char, capacity C.int, errorOut *C.pcgoHandleError) (status C.int) {
+	// Queries run native plugins; a panic must not take down the Node process.
+	defer func() {
+		if r := recover(); r != nil {
+			status = handleFail(errorOut, execution.NewError(execution.CodeNativePanic, fmt.Sprint(r)))
+		}
+	}()
 	session, release := handleSessions.Acquire(uint32(sessionID))
 	defer release()
 	if session == nil {

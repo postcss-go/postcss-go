@@ -1,8 +1,10 @@
 package execution
 
 import (
+	"errors"
 	"fmt"
 	"github.com/postcss-go/postcss-go/internal/ast"
+	"github.com/postcss-go/postcss-go/internal/csserrors"
 	"github.com/postcss-go/postcss-go/internal/processor"
 	"github.com/postcss-go/postcss-go/internal/result"
 	"reflect"
@@ -98,7 +100,13 @@ func (i *Instance) Invoke(event string, node ast.Node) (err error) {
 	}
 	returned := fn.Call([]reflect.Value{value, reflect.ValueOf(i.Result)})
 	if !returned[0].IsNil() {
-		return pluginFailed(i.Plugin.Name, event, returned[0].Interface().(error))
+		cause := returned[0].Interface().(error)
+		// Keep syntax errors (e.g. from an imported file) recognizable to hosts.
+		var syntaxError *csserrors.SyntaxError
+		if errors.As(cause, &syntaxError) {
+			return cause
+		}
+		return pluginFailed(i.Plugin.Name, event, cause)
 	}
 	return nil
 }
