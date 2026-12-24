@@ -16,7 +16,9 @@ jobs:
       matrix:
         include:
           - tuple: darwin-arm64
-            os: macos-15
+            # macos-15 arm64 jobs are being cancelled before runner assignment.
+            # macos-26 is the current arm64 image; the addon still targets macOS 11.
+            os: macos-26
           - tuple: darwin-x64
             os: macos-15-intel
           - tuple: linux-arm64-gnu
