@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/postcss-go/postcss-go/internal/execution"
+	"github.com/postcss-go/postcss-go/internal/result"
+	_ "github.com/postcss-go/postcss-go/pkg/plugins"
 	"strings"
 
 	"github.com/postcss-go/postcss-go/internal/ast"
@@ -13,22 +16,25 @@ import (
 )
 
 type Request struct {
-	Command string      `json:"command"`
-	CSS     string      `json:"css,omitempty"`
-	AST     *NodeDTO    `json:"ast,omitempty"`
-	Options RequestOpts `json:"options,omitempty"`
+	Plugins []execution.Spec `json:"plugins,omitempty"`
+	Command string           `json:"command"`
+	CSS     string           `json:"css,omitempty"`
+	AST     *NodeDTO         `json:"ast,omitempty"`
+	Options RequestOpts      `json:"options,omitempty"`
 }
 
 type RequestOpts = postcss.ProcessOptions
 
 type Response struct {
-	OK       bool         `json:"ok"`
-	CSS      string       `json:"css,omitempty"`
-	Map      string       `json:"map,omitempty"`
-	MapFile  string       `json:"mapFile,omitempty"`
-	Root     *NodeDTO     `json:"root,omitempty"`
-	Messages []WarningDTO `json:"messages,omitempty"`
-	Error    *ErrorDTO    `json:"error,omitempty"`
+	NativeMessages []result.Message       `json:"nativeMessages,omitempty"`
+	Diagnostics    *execution.Diagnostics `json:"diagnostics,omitempty"`
+	OK             bool                   `json:"ok"`
+	CSS            string                 `json:"css,omitempty"`
+	Map            string                 `json:"map,omitempty"`
+	MapFile        string                 `json:"mapFile,omitempty"`
+	Root           *NodeDTO               `json:"root,omitempty"`
+	Messages       []WarningDTO           `json:"messages,omitempty"`
+	Error          *ErrorDTO              `json:"error,omitempty"`
 }
 
 type ErrorDTO struct {
@@ -142,6 +148,18 @@ type StringifyResult struct {
 
 func Execute(req Request) Response {
 	switch req.Command {
+	case "native":
+		for _, spec := range req.Plugins {
+			if spec.Name == "@postcss-go/import" {
+				return errorResponse(execution.NewError(execution.CodeUnsupportedCapability, "filesystem import is unavailable in the WASM worker"))
+			}
+		}
+		output, err := execution.Process(execution.Builtin(), req.CSS, req.Plugins, req.Options)
+		if err != nil {
+			return errorResponse(err)
+		}
+		return Response{OK: true, CSS: output.CSS, Map: output.Map, MapFile: output.MapFile, NativeMessages: output.Messages, Diagnostics: &output.Diagnostics}
+
 	case "parse":
 		result, err := ParseRPC(context.Background(), ParseParams{CSS: req.CSS, Options: req.Options})
 		if err != nil {

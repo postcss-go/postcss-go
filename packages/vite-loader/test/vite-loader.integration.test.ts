@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
+import { nativePlugin, CssSyntaxError, type AcceptedPlugin } from '@postcss-go/core';
 import { afterEach, expect, test } from 'vitest';
 import { build, createLogger, type Logger, type Plugin, type ResolvedConfig } from 'vite';
 
@@ -94,8 +94,8 @@ async function transformCss(
       emitted.push(asset);
       return 'asset-id';
     },
-    warn(warning: { message: string }) {
-      warnings.push(warning.message);
+    warn(warning: { message: string } | string) {
+      warnings.push(typeof warning === 'string' ? warning : warning.message);
     },
     error(error: unknown): never {
       throw error;
@@ -176,6 +176,12 @@ test('processes CSS and forwards warnings, dependencies, assets, and source maps
         file: 'postcss-go-asset.txt',
         content: Buffer.from('emitted by @postcss-go/vite-loader'),
       });
+      result.messages.push({
+        type: 'asset',
+        file: 'postcss-go-asset-b64.txt',
+        content: Buffer.from('base64 asset').toString('base64'),
+        encoding: 'base64',
+      } as never);
     },
     Declaration(declaration) {
       declaration.value = 'blue';
@@ -195,6 +201,10 @@ test('processes CSS and forwards warnings, dependencies, assets, and source maps
     expect.objectContaining({
       fileName: 'postcss-go-asset.txt',
       source: Buffer.from('emitted by @postcss-go/vite-loader'),
+    }),
+    expect.objectContaining({
+      fileName: 'postcss-go-asset-b64.txt',
+      source: Buffer.from('base64 asset'),
     }),
   ]);
   expect(watched).toEqual(expect.arrayContaining([dependency, missingDependency, directory]));
@@ -502,4 +512,95 @@ test('package stays free of postcss and postcss-loader', () => {
     expect(section?.postcss).toBeUndefined();
     expect(section?.['postcss-loader']).toBeUndefined();
   }
+});
+
+test('native pipeline rejects mixed plugins, config plans, warnings, and disabled maps', async () => {
+  const directory = createProject('/*gone*/.child{color:red}');
+  writeFileSync(
+    resolve(directory, 'postcss.config.cjs'),
+    `module.exports = {
+  pipeline: {
+    mode: 'native',
+    plugins: []
+  }
+};
+`,
+  );
+
+  const mixed = await transformCss(
+    {
+      pipeline: {
+        mode: 'native',
+        plugins: [nativePlugin('@postcss-go/discard-comments')],
+      },
+      postcssOptions: {
+        config: false,
+        plugins: [{ postcssPlugin: 'conflict', Once() {} }],
+      },
+    },
+    '/*gone*/.child{color:red}',
+    resolve(directory, 'input.css'),
+  );
+  expect(String(mixed.thrown)).toMatch(/pipeline cannot be combined/);
+
+  const fromConfig = await transformCss(
+    {},
+    '/*gone*/.child{color:red}',
+    resolve(directory, 'input.css'),
+  );
+  expect(fromConfig.thrown).toBeUndefined();
+  expect(fromConfig.result?.code).toContain('gone');
+  expect(fromConfig.result?.map).toBeTruthy();
+
+  const withoutMaps = await transformCss(
+    {
+      sourceMap: false,
+      postcssOptions: { config: false },
+      pipeline: {
+        mode: 'compat',
+        plugins: [
+          nativePlugin('@postcss-go/discard-comments'),
+          {
+            postcssPlugin: 'warn-native',
+            Once(_root, { result }) {
+              result.warn('plain pipeline warning');
+              result.messages.push({ type: 'warning' } as never);
+            },
+          },
+        ],
+      },
+    },
+    '/*gone*/.child{color:red}',
+    resolve(directory, 'input.css'),
+  );
+  expect(withoutMaps.thrown).toBeUndefined();
+  expect(withoutMaps.result?.map).toBeNull();
+  expect(withoutMaps.result?.code).not.toContain('gone');
+  expect(withoutMaps.warnings.some((warning) => warning.includes('plain pipeline warning'))).toBe(
+    true,
+  );
+  expect(withoutMaps.warnings.some((warning) => warning.includes('native plugin warning'))).toBe(
+    true,
+  );
+});
+
+test('native pipeline exposes import watch dependencies and maps', async () => {
+  const directory = createProject();
+  writeFileSync(resolve(directory, 'child.css'), '/*gone*/.child{color:red}');
+  const result = await transformCss(
+    {
+      postcssOptions: { config: false },
+      pipeline: {
+        mode: 'native',
+        plugins: [nativePlugin('@postcss-go/import'), nativePlugin('@postcss-go/discard-comments')],
+      },
+    },
+    '@import "./child.css";',
+    resolve(directory, 'input.css'),
+  );
+  expect(result.thrown).toBeUndefined();
+  expect(result.result?.code).toContain('.child');
+  expect(result.result?.code).not.toContain('gone');
+  expect(result.watched.some((file) => basename(file) === 'child.css')).toBe(true);
+  expect(result.result?.map).toBeTruthy();
 });

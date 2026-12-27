@@ -3,9 +3,9 @@ package asthandle
 
 const (
 	ProtocolMajor               uint32 = 2
-	ProtocolMinor               uint32 = 4
+	ProtocolMinor               uint32 = 5
 	MaxBatchSize                uint32 = 4096
-	Capabilities                uint32 = 511
+	Capabilities                uint32 = 1023
 	RequiredCapabilities        uint32 = 15
 	CapabilityScalarSessions    uint32 = 1
 	CapabilityStructuredErrors  uint32 = 2
@@ -16,6 +16,7 @@ const (
 	CapabilityMutationTraversal uint32 = 64
 	CapabilitySourceMaps        uint32 = 128
 	CapabilityAsyncLifetime     uint32 = 256
+	CapabilityNativePlugins     uint32 = 512
 	FieldProp                   Field  = 0
 	FieldValue                  Field  = 1
 	FieldSelector               Field  = 2

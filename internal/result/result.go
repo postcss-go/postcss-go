@@ -1,6 +1,7 @@
 package result
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -33,12 +34,15 @@ type WarnOptions struct {
 }
 
 type Result struct {
-	Root       *ast.Root
-	CSS        string
-	Map        string
-	MapFile    string
-	Messages   []Warning
-	LastPlugin string
+	Context       context.Context
+	Root          *ast.Root
+	CSS           string
+	Map           string
+	MapFile       string
+	Messages      []Warning
+	LastPlugin    string
+	events        []Message
+	warningCursor int
 }
 
 func (r *Result) Warn(text string, optsList ...WarnOptions) Warning {
@@ -60,7 +64,9 @@ func (r *Result) Warn(text string, optsList ...WarnOptions) Warning {
 		Word:     opts.Word,
 	}
 	applyWarningPosition(&warning, opts)
+	r.syncWarnings()
 	r.Messages = append(r.Messages, warning)
+	r.syncWarnings()
 	return warning
 }
 
@@ -184,4 +190,11 @@ func astLocateIndex(node ast.Node, index, endIndex int) (sourcemap.Position, sou
 	start := location.Input.FromOffset(startOffset)
 	end := location.Input.FromOffset(endOffset)
 	return start, end, true
+}
+
+func (r *Result) CheckContext() error {
+	if r.Context != nil {
+		return r.Context.Err()
+	}
+	return nil
 }

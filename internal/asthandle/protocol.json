@@ -1,6 +1,6 @@
 {
   "major": 2,
-  "minor": 4,
+  "minor": 5,
   "maxBatchSize": 4096,
   "capabilities": [
     {
@@ -54,6 +54,12 @@
     {
       "name": "AsyncLifetime",
       "bit": 8,
+      "implemented": true,
+      "required": false
+    },
+    {
+      "name": "NativePlugins",
+      "bit": 9,
       "implemented": true,
       "required": false
     }

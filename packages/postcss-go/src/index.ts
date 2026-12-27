@@ -110,6 +110,21 @@ export type {
 export type { MapOptions, ProcessFileOptions } from '@postcss-go/shared/map-options';
 export { isNativeBridgeAvailable } from './native.js';
 export {
+  isNativePluginSpec,
+  nativePlugin,
+  NativeExecutionError,
+  processNative,
+  processNativeSync,
+  processPipeline,
+  type CssOutput,
+  type ExecutionDiagnostics,
+  type Json,
+  type NativePluginSpec,
+  type NativeProcessOptions,
+  type PipelineOptions,
+  type ProcessingMessage,
+} from './native-plugins.js';
+export {
   loadConfig,
   type ConfigContext,
   type ConfigFileContext,

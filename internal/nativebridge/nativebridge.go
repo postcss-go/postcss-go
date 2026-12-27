@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/postcss-go/postcss-go/internal/execution"
 	"github.com/postcss-go/postcss-go/internal/postcss"
 	"github.com/postcss-go/postcss-go/internal/result"
+
+	_ "github.com/postcss-go/postcss-go/pkg/plugins"
 )
 
 // Operation identifies an operation on the private Go/C boundary.
@@ -28,10 +31,16 @@ type stringifyResult struct {
 }
 
 type processResult struct {
-	CSS      string    `json:"css"`
-	Map      string    `json:"map,omitempty"`
-	MapFile  string    `json:"mapFile,omitempty"`
-	Messages []warning `json:"messages,omitempty"`
+	CSS         string           `json:"css"`
+	Map         string           `json:"map,omitempty"`
+	MapFile     string           `json:"mapFile,omitempty"`
+	Messages    []result.Message `json:"messages,omitempty"`
+	Diagnostics *diagnostics     `json:"diagnostics,omitempty"`
+}
+
+type diagnostics struct {
+	Mode    string   `json:"mode"`
+	Plugins []string `json:"plugins"`
 }
 
 type warning struct {
@@ -58,13 +67,44 @@ func Call(operation Operation, first, second []byte) ([]byte, error) {
 }
 
 func process(css string, optionsJSON []byte) ([]byte, error) {
-	var options postcss.ProcessOptions
+	var request struct {
+		postcss.ProcessOptions
+		Mode    string            `json:"mode,omitempty"`
+		Plugins *[]execution.Spec `json:"plugins,omitempty"`
+	}
 	if len(optionsJSON) > 0 {
-		if err := json.Unmarshal(optionsJSON, &options); err != nil {
+		if err := json.Unmarshal(optionsJSON, &request); err != nil {
 			return nil, err
 		}
 	}
-	processed, err := postcss.New().Process(css, options)
+	if request.Mode != "" && request.Mode != execution.ModeNative {
+		return nil, &execution.Error{
+			Code:    execution.CodeUnsupportedExecutionMode,
+			Message: fmt.Sprintf("%s execution is not available; it is not downgraded to another mode", request.Mode),
+		}
+	}
+	if request.Plugins != nil || request.Mode == execution.ModeNative {
+		specs := []execution.Spec{}
+		if request.Plugins != nil {
+			specs = *request.Plugins
+		}
+		processed, err := execution.Process(execution.Builtin(), css, specs, request.ProcessOptions)
+		if err != nil {
+			return nil, err
+		}
+		messages := processed.Messages
+		return json.Marshal(processResult{
+			CSS:      processed.CSS,
+			Map:      processed.Map,
+			MapFile:  processed.MapFile,
+			Messages: messages,
+			Diagnostics: &diagnostics{
+				Mode:    processed.Diagnostics.Mode,
+				Plugins: processed.Diagnostics.Plugins,
+			},
+		})
+	}
+	processed, err := postcss.New().Process(css, request.ProcessOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +112,7 @@ func process(css string, optionsJSON []byte) ([]byte, error) {
 		CSS:      processed.CSS,
 		Map:      processed.Map,
 		MapFile:  processed.MapFile,
-		Messages: warnings(processed.Messages),
+		Messages: processed.AllMessages(),
 	})
 }
 

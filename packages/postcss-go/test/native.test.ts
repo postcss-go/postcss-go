@@ -8,6 +8,8 @@ import {
   isNativeAsyncBridgeAvailable,
   isNativeBridgeAvailable,
   NativePostcssGoService,
+  runBulkProcess,
+  runBulkProcessSync,
 } from '../src/native.ts';
 import {
   AtRule,
@@ -127,6 +129,35 @@ test('createNativeService fails when the addon is disabled', () => {
   process.env.POSTCSS_GO_DISABLE_NATIVE = '1';
   expect(() => createNativeService()).toThrow(/native addon is unavailable/);
 });
+
+test('bulk native process helpers fail when the addon is disabled', async () => {
+  process.env.POSTCSS_GO_DISABLE_NATIVE = '1';
+  vi.resetModules();
+  const native = await import('../src/native.ts');
+  expect(() => native.runBulkProcessSync('.a{}', '{}')).toThrow(/native addon is unavailable/);
+  await expect(native.runBulkProcess('.a{}', '{}')).rejects.toMatchObject({
+    name: 'AsyncBackendUnavailableError',
+  });
+});
+
+test.runIf(isNativeBridgeAvailable())(
+  'bulk native process helpers return JSON payloads',
+  async () => {
+    const payload = JSON.stringify({
+      mode: 'native',
+      plugins: [{ kind: 'native', name: '@postcss-go/discard-empty' }],
+    });
+    const sync = JSON.parse(runBulkProcessSync('a{} b{color:red}', payload)) as { css: string };
+    expect(sync.css).toContain('color:red');
+    expect(sync.css).not.toContain('a{}');
+    if (isNativeAsyncBridgeAvailable()) {
+      const asyncResult = JSON.parse(await runBulkProcess('a{} b{color:red}', payload)) as {
+        css: string;
+      };
+      expect(asyncResult.css).toBe(sync.css);
+    }
+  },
+);
 
 test('syntax-prefixed native errors rebuild structured CssSyntaxError metadata', () => {
   const syntax = new Error(

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import {
+  nativePlugin,
   BrowserPostcssGoService,
   CssSyntaxError,
   createBrowserProcessor,
@@ -153,4 +154,29 @@ test('browser WASM service rejects synchronous APIs with SyncBackendUnavailableE
   expect(() => service.stringifyResultSync({ type: 'root', nodes: [] })).toThrow(
     SyncBackendUnavailableError,
   );
+});
+
+test('WASM native P1 chain stays CSS-only and rejects filesystem capabilities', async () => {
+  const service = new BrowserPostcssGoService({
+    worker: new RealWasmWorker(),
+    mainThreadAst: false,
+  });
+  try {
+    const output = await service.processNative('/* drop */ a{} b{color:red}', {
+      plugins: [
+        nativePlugin('@postcss-go/discard-comments'),
+        nativePlugin('@postcss-go/discard-empty'),
+      ],
+      map: false,
+    });
+    expect(output.css).not.toContain('drop');
+    expect(output.css).not.toContain('a{}');
+    expect(output).not.toHaveProperty('root');
+    expect(output.diagnostics?.mode).toBe('native');
+    await expect(
+      service.processNative('a{}', { plugins: [nativePlugin('@postcss-go/import')] }),
+    ).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
+  } finally {
+    await service.close();
+  }
 });

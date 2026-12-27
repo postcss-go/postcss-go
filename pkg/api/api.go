@@ -19,6 +19,7 @@
 package api
 
 import internal "github.com/postcss-go/postcss-go/internal/postcss"
+import "github.com/postcss-go/postcss-go/internal/result"
 
 type Node = internal.Node
 type Container = internal.Container
@@ -53,6 +54,7 @@ type Plugin = internal.Plugin
 type Visitor = internal.Visitor
 type Result = internal.Result
 type Warning = internal.Warning
+type Message = result.Message
 type CssSyntaxError = internal.CssSyntaxError
 type Input = internal.Input
 

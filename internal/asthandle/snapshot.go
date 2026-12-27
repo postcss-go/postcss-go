@@ -22,6 +22,7 @@ type Snapshot struct {
 	Text      string                      `json:"text,omitempty"`
 	Important bool                        `json:"important,omitempty"`
 	Raws      ast.Raws                    `json:"raws"`
+	InputFile string                      `json:"inputFile,omitempty"`
 }
 
 func (s *Session) ReadSnapshots(handles []Handle) ([]Snapshot, error) {
@@ -62,6 +63,13 @@ func (s *Session) ReadSnapshots(handles []Handle) ([]Snapshot, error) {
 			row.Source = jsbridge.RuleSourceToBridgeDTO(n.Source(), own != "", false)
 		default:
 			row.Source = jsbridge.SourceToBridgeDTO(node.Source(), node.Type() != ast.NodeRoot && node.Type() != ast.NodeDocument, row.Block, false, false)
+		}
+		// Rows carry a file name only for nodes from another input (an inlined
+		// @import); the "input" query returns its text once.
+		if row.Source != nil && s.parsedInputs != nil {
+			if source := node.Source(); source != nil && source.Input != nil && !s.parsedInputs[source.Input] {
+				row.InputFile = source.Input.File
+			}
 		}
 		rows[i] = row
 	}

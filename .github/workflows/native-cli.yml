@@ -1,0 +1,105 @@
+name: Native Go CLI
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'cmd/postcss-go/**'
+      - 'pkg/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/native-cli.yml'
+
+concurrency:
+  group: native-cli-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goos: [linux, darwin, windows]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test ./cmd/postcss-go ./pkg/api ./pkg/plugins/...
+      - name: Build standalone artifact
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          suffix=""
+          if [ "$GOOS" = windows ]; then suffix=".exe"; fi
+          go build -trimpath -o "dist/postcss-go-${{ matrix.goos }}-${{ matrix.goarch }}$suffix" ./cmd/postcss-go
+      - name: Registry manifest
+        run: go run ./cmd/postcss-go --list-plugins > dist/native-plugins.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: postcss-go-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/
+
+  smoke:
+    name: Native CLI smoke (${{ matrix.name }})
+    # Keep the macos-15 check name. The smoke binary is not architecture-specific,
+    # and GitHub macOS arm64 runners are capacity constrained.
+    runs-on: ${{ matrix.os }}
+    # One hosted macOS job at a time for this ref. Other OS legs stay parallel.
+    concurrency:
+      group: ${{ startsWith(matrix.os, 'macos') && format('macos-hosted-{0}', github.ref) || format('native-cli-smoke-{0}-{1}', github.run_id, matrix.name) }}
+      cancel-in-progress: false
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu-latest
+            os: ubuntu-latest
+          - name: macos-15
+            os: macos-15-intel
+          - name: windows-2022
+            os: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build and execute standalone binary
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          bin="dist/postcss-go-native"
+          if [ "${RUNNER_OS}" = "Windows" ]; then bin="${bin}.exe"; fi
+          go build -trimpath -o "$bin" ./cmd/postcss-go
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          "$bin" --list-plugins > "$tmp/manifest.json"
+          grep -q '"@postcss-go/discard-comments"' "$tmp/manifest.json"
+          grep -q '"@postcss-go/discard-empty"' "$tmp/manifest.json"
+          grep -q '"@postcss-go/import"' "$tmp/manifest.json"
+          grep -q '"@postcss-go/nested"' "$tmp/manifest.json"
+          cat > "$tmp/native.json" <<'EOF'
+          {
+            "plugins": [
+              { "name": "@postcss-go/discard-comments" },
+              { "name": "@postcss-go/discard-empty" }
+            ]
+          }
+          EOF
+          printf '/* drop */ a { color: red } b {}' > "$tmp/in.css"
+          "$bin" --config "$tmp/native.json" --map --output "$tmp/out.css" "$tmp/in.css"
+          test -f "$tmp/out.css"
+          test -f "$tmp/out.css.map"
+          grep -q 'color: red' "$tmp/out.css"
+          ! grep -q 'drop' "$tmp/out.css"
+          ! grep -q 'b {}' "$tmp/out.css"

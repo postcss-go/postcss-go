@@ -12,7 +12,9 @@ import (
 
 	"github.com/go-sourcemap/sourcemap"
 	"github.com/postcss-go/postcss-go/internal/ast"
+	"github.com/postcss-go/postcss-go/internal/parser"
 	"github.com/postcss-go/postcss-go/internal/result"
+	csssourcemap "github.com/postcss-go/postcss-go/internal/sourcemap"
 )
 
 type testSourceMap struct {
@@ -1102,4 +1104,48 @@ func TestPreviousMapWasInlineAndPathWithinMissingCandidate(t *testing.T) {
 		// also fine depending on platform
 	}
 	_ = pathWithinBase(string([]byte{0}), "x") // exercise Abs error path when possible
+}
+
+func TestProcessRootKeepsTheExistingTree(t *testing.T) {
+	root, err := parser.Parse("a { color: red; }", csssourcemap.Options{})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	decl := root.Nodes[0].(*ast.Rule).Nodes[0].(*ast.Declaration)
+	decl.Value = "blue"
+	res, err := New().ProcessRoot(root)
+	if err != nil {
+		t.Fatalf("process root: %v", err)
+	}
+	if res.Root != root {
+		t.Fatal("process root returned a different tree")
+	}
+	if !strings.Contains(res.CSS, "blue") || strings.Contains(res.CSS, "red") {
+		t.Fatalf("process root reparsed or dropped the edit: %q", res.CSS)
+	}
+	if _, err := New().ProcessRoot(nil); err == nil {
+		t.Fatal("nil root should fail")
+	}
+}
+
+func TestProcessRootMapAutoUsesExistingInput(t *testing.T) {
+	for _, previous := range []string{"", `{"version":3,"sources":["original.css"],"names":[],"mappings":"AAAA","sourcesContent":["a{color:red}"]}`} {
+		root, err := parser.Parse("a{color:red}", csssourcemap.Options{From: "input.css", TrackSource: true, SourceMap: []byte(previous), SourceMapURL: "input.css.map"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := New().ProcessRoot(root, Options{MapAuto: true, MapInlineAuto: true, To: "output.css"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if previous == "" {
+			if res.Map != "" || strings.Contains(res.CSS, "sourceMappingURL") {
+				t.Fatalf("unexpected auto map: %#v", res)
+			}
+		} else {
+			if res.Map == "" || !strings.Contains(res.Map, "original.css") {
+				t.Fatalf("previous mapping lost: %#v", res)
+			}
+		}
+	}
 }

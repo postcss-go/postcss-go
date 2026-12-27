@@ -147,6 +147,8 @@ export async function runCLI(argvInput: string[] = process.argv.slice(2)): Promi
         return {
           options: loaded.options,
           plugins: cliConfig.plugins,
+          // Kept so that combining it with --use is rejected, not dropped.
+          pipeline: loaded.pipeline,
         };
       }
       return loaded;

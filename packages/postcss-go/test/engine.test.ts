@@ -14,6 +14,8 @@ import {
   type GoEngine,
 } from '../src/engine.ts';
 import type { AcceptedPlugin } from '../src/plugin-types.ts';
+import { nativePlugin } from '../src/native-plugins.ts';
+import { isNativeBridgeAvailable } from '../src/native.ts';
 
 vi.mock('../src/native.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/native.ts')>();
@@ -493,6 +495,50 @@ test('Go compatibility allows enabled map options', () => {
     assertGoCompatibility({}, { options: { map: { inline: true } }, plugins: [] }),
   ).not.toThrow();
 });
+
+test.skipIf(!isNativeBridgeAvailable())(
+  'processWithGoEngine runs config pipeline plans and rejects mixed plugins',
+  async () => {
+    const processSpy = vi.fn();
+    const result = await processWithGoEngine(
+      mockEngine({ process: processSpy }),
+      {
+        pipeline: {
+          mode: 'native',
+          plugins: [nativePlugin('@postcss-go/discard-comments')],
+        },
+      },
+      Buffer.from('/* drop */ .a { color: red; }\n'),
+      { from: 'pipeline.css', to: 'pipeline.out.css', map: { inline: false, annotation: false } },
+    );
+
+    expect(processSpy).not.toHaveBeenCalled();
+    expect(result.css).not.toContain('drop');
+    expect(result.css).toContain('color: red');
+    expect(result.map?.toString()).toContain('"version":3');
+    expect(result.backend).toBeUndefined();
+
+    await expect(
+      processWithGoEngine(
+        mockEngine({ process: processSpy }),
+        {
+          pipeline: {
+            mode: 'native',
+            plugins: [nativePlugin('@postcss-go/discard-empty')],
+          },
+          plugins: [
+            {
+              postcssPlugin: 'conflict',
+              Once() {},
+            },
+          ],
+        },
+        '.a {}',
+        { from: 'conflict.css' },
+      ),
+    ).rejects.toThrow(/pipeline cannot be combined with config plugins/);
+  },
+);
 
 test('processWithGoEngine serializes requests', async () => {
   let active = 0;

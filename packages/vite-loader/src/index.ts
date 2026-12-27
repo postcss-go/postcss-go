@@ -3,6 +3,8 @@ import path from 'node:path';
 import postcssGo, {
   CssSyntaxError,
   loadConfig,
+  processPipeline,
+  type PipelineOptions,
   type AcceptedPlugin,
   type ProcessFileOptions,
   type ResultMessage,
@@ -27,6 +29,7 @@ export interface PostcssGoViteProcessOptions extends ProcessFileOptions {
 }
 
 export interface PostcssGoVitePluginOptions {
+  pipeline?: PipelineOptions;
   /** Enable source-map output. Defaults to Vite's CSS source-map setting. */
   sourceMap?: boolean;
   /** Processing options or a per-resource options factory. */
@@ -67,18 +70,48 @@ export default function postcssGoVitePlugin(options: PostcssGoVitePluginOptions 
       if (!file || !CSS_REQUEST.test(file)) return null;
 
       const configured = await resolvePluginOptions(options, viteConfig, file);
-      const { plugins, processOptions, configFile } = await resolveProcessConfiguration(
-        options,
-        configured,
-        viteConfig,
-        file,
-      );
+      const {
+        plugins,
+        processOptions,
+        configFile,
+        pipeline: configPipeline,
+      } = await resolveProcessConfiguration(options, configured, viteConfig, file);
       if (configFile) this.addWatchFile(configFile);
 
       const useSourceMap = resolveSourceMap(options, viteConfig);
       configureSourceMap(processOptions, useSourceMap);
 
       try {
+        const pipeline = options.pipeline ?? configPipeline;
+        if (pipeline) {
+          if (plugins.length)
+            throw new Error('pipeline cannot be combined with postcssOptions/config plugins');
+          const output = await processPipeline(content, {
+            ...pipeline,
+            parser: processOptions.parser,
+            syntax: processOptions.syntax,
+            stringifier: processOptions.stringifier,
+            from: processOptions.from,
+            to: processOptions.to,
+            map: processOptions.map,
+          } as unknown as PipelineOptions);
+          emitWarnings(
+            this,
+            output.messages
+              .filter((message) => message.type === 'warning')
+              .map((message) => ({
+                ...message,
+                text: message.text ?? 'native plugin warning',
+              })) as unknown as Warning[],
+            file,
+          );
+          emitMessages(this, output.messages as ResultMessage[]);
+          const map =
+            output.map && useSourceMap
+              ? normalizeOutputSourceMap(JSON.parse(output.map) as SourceMapJson)
+              : undefined;
+          return { code: output.css, map: map ? JSON.stringify(map) : null };
+        }
         const result = await postcssGo(plugins).process(content, processOptions);
         emitWarnings(this, result.warnings(), file);
         emitMessages(this, result.messages);
@@ -137,6 +170,7 @@ async function resolveProcessConfiguration(
   plugins: AcceptedPlugin[];
   processOptions: ProcessFileOptions;
   configFile?: string;
+  pipeline?: PipelineOptions;
 }> {
   const { config = true, plugins: directPlugins = [], ...directOptions } = configured;
   if (!Array.isArray(directPlugins)) {
@@ -148,6 +182,7 @@ async function resolveProcessConfiguration(
   let configFile: string | undefined;
   let configPlugins: AcceptedPlugin[] = [];
   let configOptions: ProcessFileOptions = {};
+  let configPipeline: PipelineOptions | undefined;
   if (config !== false) {
     const fileDirectory = path.dirname(file);
     const searchFrom =
@@ -174,6 +209,7 @@ async function resolveProcessConfiguration(
       configFile = loaded.file;
       configPlugins = loaded.plugins;
       configOptions = loaded.options;
+      configPipeline = loaded.pipeline;
     }
   }
 
@@ -190,6 +226,7 @@ async function resolveProcessConfiguration(
   }
 
   return {
+    pipeline: configPipeline,
     plugins: configPlugins.length === 0 ? directPlugins : [...configPlugins, ...directPlugins],
     processOptions,
     configFile,
@@ -253,7 +290,7 @@ function emitWarnings(context: ViteTransformContext, warnings: Warning[], file: 
 }
 
 function emitMessages(context: ViteTransformContext, messages: ResultMessage[]): void {
-  for (const message of messages) {
+  for (let message of messages) {
     switch (message.type) {
       case 'dependency':
       case 'build-dependency':
@@ -265,6 +302,8 @@ function emitMessages(context: ViteTransformContext, messages: ResultMessage[]):
         if (typeof message.dir === 'string') context.addWatchFile(message.dir);
         break;
       case 'asset':
+        if (message.encoding === 'base64' && typeof message.content === 'string')
+          message = { ...message, content: Buffer.from(message.content, 'base64') };
         if (
           typeof message.file === 'string' &&
           (typeof message.content === 'string' || Buffer.isBuffer(message.content))

@@ -49,7 +49,10 @@
       "default": "./dist/service.js"
     },
     "./bin": "./bin/postcss-go.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./native-plugins.json": {
+      "default": "./dist/native-plugins.json"
+    }
   },
   "files": [
     "README.md",
