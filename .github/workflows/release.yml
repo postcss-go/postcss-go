@@ -7,6 +7,7 @@ on:
       - master
     paths:
       - '.changeset/**'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 concurrency: release
@@ -58,8 +59,10 @@ jobs:
       - name: Install native addons into platform packages
         run: node ./scripts/native-artifacts.mjs install
 
+      # Loader typecheck resolves @postcss-go/core from dist/*.d.ts. Emit those
+      # declarations first, without rebuilding the validated native addons.
       - name: Typecheck packages
-        run: pnpm --filter @postcss-go/shared build && pnpm check
+        run: pnpm --filter @postcss-go/core build:js && pnpm check
 
       - name: Snapshot validated native addons
         run: node ./scripts/native-artifacts.mjs snapshot "$RUNNER_TEMP/native-artifacts.json"
