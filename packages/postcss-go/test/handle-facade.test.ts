@@ -207,11 +207,18 @@ native('boundary calls depend on pages, not property reads', () => {
   try {
     expect(calls.get('handleReadSnapshots')).toBe(2);
     const before = [...calls];
+    let reads = 0;
     for (let i = 0; i < 100; i++)
       owner.root.walkDecls((decl) => {
-        expect(decl.value).toBe('y');
-        expect(decl.parent!.type).toBe('rule');
+        // Avoid a million expect() calls, which time out on slower CI runners.
+        const value = decl.value;
+        const parentType = decl.parent!.type;
+        if (value !== 'y' || parentType !== 'rule') {
+          expect([value, parentType]).toEqual(['y', 'rule']);
+        }
+        reads++;
       });
+    expect(reads).toBe(500_000);
     expect([...calls]).toEqual(before);
   } finally {
     owner.session.close();
