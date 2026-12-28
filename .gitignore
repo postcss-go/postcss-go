@@ -48,3 +48,5 @@ packages/postcss-go/native/.cache/
 npm/postcss-go/**/*.node
 npm/postcss-go/**/postcss-go
 npm/postcss-go/**/postcss-go.exe
+# Downloaded CI addons; changesets would otherwise commit them into the version PR
+native-artifacts/
