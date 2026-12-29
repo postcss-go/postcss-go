@@ -27,7 +27,7 @@ jobs:
         goarch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go test ./cmd/postcss-go ./pkg/api ./pkg/plugins/...
@@ -42,7 +42,7 @@ jobs:
           go build -trimpath -o "dist/postcss-go-${{ matrix.goos }}-${{ matrix.goarch }}$suffix" ./cmd/postcss-go
       - name: Registry manifest
         run: go run ./cmd/postcss-go --list-plugins > dist/native-plugins.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: postcss-go-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/
@@ -69,7 +69,7 @@ jobs:
             os: windows-2022
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Build and execute standalone binary
