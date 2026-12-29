@@ -54,10 +54,10 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: native-*
-          path: native-artifacts
+          path: ${{ runner.temp }}/native-artifacts
 
       - name: Install native addons into platform packages
-        run: node ./scripts/native-artifacts.mjs install
+        run: node ./scripts/native-artifacts.mjs install "$RUNNER_TEMP/native-artifacts"
 
       # Loader typecheck resolves @postcss-go/core from dist/*.d.ts. Emit those
       # declarations first, without rebuilding the validated native addons.

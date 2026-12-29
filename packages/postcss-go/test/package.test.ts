@@ -136,8 +136,14 @@ test('release builds JavaScript and WASM without rebuilding validated native add
   expect(workflow).toContain('native-artifacts.mjs install');
   expect(workflow).toContain('native-artifacts.mjs snapshot');
   expect(workflow).toContain('native-artifacts.mjs verify');
+  expect(workflow).toContain('path: ${{ runner.temp }}/native-artifacts');
+  expect(workflow).toContain('native-artifacts.mjs install "$RUNNER_TEMP/native-artifacts"');
+  expect(workflow).not.toContain('path: native-artifacts');
   expect(workflow).toContain('publish: pnpm changeset:publish');
   expect(workflow).not.toContain('publish: pnpm release');
+
+  const gitignore = readFileSync(resolve(repoRoot, '.gitignore'), 'utf8');
+  expect(gitignore).toContain('native-artifacts/');
 });
 
 test('@postcss-go/shared stays private and is bundled into core', () => {
