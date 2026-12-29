@@ -1,6 +1,6 @@
 {
   "name": "@postcss-go/rspack-loader",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "description": "Rspack loader for the postcss-go engine.",
   "type": "module",
   "main": "./dist/index.cjs",
