@@ -1,20 +1,25 @@
 /**
- * Builds the Go library and the Node-API addon, then places the host native
+ * Builds the Go library and the Node-API addon, then places the native
  * files into the matching `@postcss-go/native-<tuple>` package so the runtime
  * loader resolves the same path in development and production. Windows uses
  * c-shared because MSVC cannot consume Go's GNU archive and the shared Go
  * runtime remains usable across multiple Node Worker environments.
  *
+ * Set POSTCSS_GO_NATIVE_TUPLE to cross-compile a Darwin addon, for example
+ * darwin-arm64 on an Intel Mac when hosted arm64 runners are unavailable.
+ *
  *   node packages/postcss-go/native/build.mjs
  *
  * Native is the only Node backend, so build failures are fatal.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { currentNativeTuple, requestedNativeTuple } from '../../../scripts/native-platforms.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../../..');
@@ -42,34 +47,35 @@ function run(command, args, options = {}) {
   return spawnSync(command, args, { stdio: 'inherit', ...options });
 }
 
-/** musl detection on Linux (glibc and musl .node files are not interchangeable). */
-function isMusl() {
-  if (process.platform !== 'linux') return false;
-  try {
-    if (readFileSync('/usr/bin/ldd', 'utf8').includes('musl')) return true;
-  } catch {
-    // fall through
-  }
-  try {
-    return execFileSync('ldd', ['--version'], { encoding: 'utf8' }).includes('musl');
-  } catch {
-    return false;
-  }
+function darwinTarget(tuple) {
+  if (tuple === 'darwin-arm64') return { nodeArch: 'arm64', goArch: 'arm64', clangArch: 'arm64' };
+  if (tuple === 'darwin-x64') return { nodeArch: 'x64', goArch: 'amd64', clangArch: 'x86_64' };
+  throw new Error(`unsupported darwin tuple ${tuple}`);
 }
 
-function hostTuple() {
-  const { platform, arch } = process;
-  if (platform === 'darwin') return `darwin-${arch}`;
-  if (platform === 'win32') return `win32-${arch}-msvc`;
-  if (platform === 'linux') {
-    if (isMusl()) {
-      throw new Error(
-        'postcss-go: native Node addons are unavailable on musl until Go fixes golang/go#54805',
-      );
-    }
-    return `linux-${arch}-gnu`;
+/** Cross-compile flags when the requested Darwin tuple is not the host arch. */
+function darwinBuildEnv(tuple) {
+  if (process.platform !== 'darwin') return { env: {}, nodeGypArgs: [] };
+  const target = darwinTarget(tuple);
+  const hostArch = process.arch === 'x64' ? 'x64' : process.arch;
+  if (hostArch === target.nodeArch) {
+    return { env: { GOARCH: target.goArch }, nodeGypArgs: [] };
   }
-  throw new Error(`unsupported host platform ${platform}-${arch}`);
+  const archFlag = `-arch ${target.clangArch}`;
+  return {
+    env: {
+      GOARCH: target.goArch,
+      CC: `clang ${archFlag}`,
+      CXX: `clang++ ${archFlag}`,
+      CGO_CFLAGS: `${process.env.CGO_CFLAGS ?? ''} ${archFlag}`.trim(),
+      CGO_LDFLAGS: `${process.env.CGO_LDFLAGS ?? ''} ${archFlag}`.trim(),
+      CFLAGS: `${process.env.CFLAGS ?? ''} ${archFlag}`.trim(),
+      CXXFLAGS: `${process.env.CXXFLAGS ?? ''} ${archFlag}`.trim(),
+      LDFLAGS: `${process.env.LDFLAGS ?? ''} ${archFlag}`.trim(),
+      npm_config_arch: target.nodeArch,
+    },
+    nodeGypArgs: [`--arch=${target.nodeArch}`],
+  };
 }
 
 /** Resolve Node-API headers for clangd (prefer the npm package over node-gyp cache). */
@@ -122,7 +128,16 @@ if (generate.status !== 0) {
   process.exit(generate.status ?? 1);
 }
 
-const tuple = hostTuple();
+const tuple = requestedNativeTuple();
+const hostTuple = currentNativeTuple();
+if (tuple !== hostTuple && process.platform !== 'darwin') {
+  throw new Error(`postcss-go: cannot cross-compile ${tuple} on ${hostTuple}`);
+}
+const darwinTargetEnv = darwinBuildEnv(tuple);
+const nativeCFlags =
+  `${deploymentEnv.CGO_CFLAGS ?? ''} ${darwinTargetEnv.env.CGO_CFLAGS ?? ''}`.trim();
+const nativeLdFlags =
+  `${deploymentEnv.CGO_LDFLAGS ?? ''} ${darwinTargetEnv.env.CGO_LDFLAGS ?? ''}`.trim();
 mkdirSync(outDir, { recursive: true });
 writeCompileFlags();
 
@@ -147,7 +162,10 @@ const archive = run(
     env: withGoCache({
       ...process.env,
       ...deploymentEnv,
+      ...darwinTargetEnv.env,
       CGO_ENABLED: '1',
+      ...(nativeCFlags ? { CGO_CFLAGS: nativeCFlags } : {}),
+      ...(nativeLdFlags ? { CGO_LDFLAGS: nativeLdFlags } : {}),
       GOFLAGS: process.env.GOFLAGS ? `${process.env.GOFLAGS} -mod=mod` : '-mod=mod',
     }),
   },
@@ -159,11 +177,14 @@ if (archive.status !== 0) {
 }
 
 const nodeGyp = require.resolve('node-gyp/bin/node-gyp.js');
-const addon = run(process.execPath, [nodeGyp, 'rebuild'], {
+const addon = run(process.execPath, [nodeGyp, 'rebuild', ...darwinTargetEnv.nodeGypArgs], {
   cwd: here,
   env: {
     ...process.env,
     ...deploymentEnv,
+    ...darwinTargetEnv.env,
+    ...(nativeCFlags ? { CGO_CFLAGS: nativeCFlags } : {}),
+    ...(nativeLdFlags ? { CGO_LDFLAGS: nativeLdFlags } : {}),
     GYP_DEFINES:
       `${process.env.GYP_DEFINES ?? ''} postcss_go_dynamic=${windowsDynamic ? 1 : 0}`.trim(),
   },

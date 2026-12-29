@@ -24,6 +24,16 @@ function isMuslLinux() {
   }
 }
 
+/** Requested native tuple, defaulting to the host platform. */
+export function requestedNativeTuple() {
+  const requested = process.env.POSTCSS_GO_NATIVE_TUPLE?.trim();
+  if (!requested) return currentNativeTuple();
+  if (!NATIVE_TUPLES.includes(requested)) {
+    throw new Error(`unsupported native platform ${requested}`);
+  }
+  return requested;
+}
+
 /** Host platform tuple matching npm/postcss-go/<tuple> packages. */
 export function currentNativeTuple() {
   let tuple;
