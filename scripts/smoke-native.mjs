@@ -1,20 +1,28 @@
 #!/usr/bin/env node
 
 /**
- * Packs @postcss-go/core and the host native platform package, installs both
+ * Packs @postcss-go/core and the requested native platform package, installs both
  * tarballs into a clean directory, and exercises the public async/sync APIs
  * (including a Worker Thread). CI uses this so the published layout is tested,
  * not node-gyp's local build directory.
+ *
+ * When POSTCSS_GO_NATIVE_TUPLE is a Darwin addon for a different host arch,
+ * the runtime smoke cannot load the binary. The packed artifact is checked
+ * for the expected Mach-O architecture instead.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { currentNativePackageName, currentNativeTuple } from './native-platforms.mjs';
+import {
+  currentNativePackageName,
+  currentNativeTuple,
+  requestedNativeTuple,
+} from './native-platforms.mjs';
 
 const repoRoot = resolve(import.meta.dirname, '..');
 const isWindows = process.platform === 'win32';
@@ -222,12 +230,34 @@ function removeStaging(path) {
   }
 }
 
+function assertDarwinAddonArch(addonPath, tuple) {
+  const expected =
+    tuple === 'darwin-arm64' ? 'arm64' : tuple === 'darwin-x64' ? 'x86_64' : undefined;
+  if (!expected) {
+    throw new Error(`postcss-go: cannot verify Mach-O architecture for ${tuple}`);
+  }
+  const description = execFileSync('file', [addonPath], { encoding: 'utf8' });
+  const unexpected = expected === 'arm64' ? 'x86_64' : 'arm64';
+  if (!description.includes(expected) || description.includes(unexpected)) {
+    throw new Error(`postcss-go: expected ${expected} Mach-O addon, got: ${description.trim()}`);
+  }
+  const lipo = execFileSync('lipo', ['-info', addonPath], { encoding: 'utf8' });
+  if (!lipo.includes(expected)) {
+    throw new Error(`postcss-go: expected ${expected} Mach-O addon, got: ${lipo.trim()}`);
+  }
+}
+
+const tuple = requestedNativeTuple();
+const hostTuple = currentNativeTuple();
 const staging = mkdtempSync(resolve(tmpdir(), 'postcss-go-native-pack-'));
 try {
-  const directories = [
-    resolve(repoRoot, 'packages/postcss-go'),
-    resolve(repoRoot, 'npm/postcss-go', currentNativeTuple()),
-  ];
+  const nativePackageDir = resolve(repoRoot, 'npm/postcss-go', tuple);
+  const addonPath = resolve(nativePackageDir, `postcss-go.${tuple}.node`);
+  if (!existsSync(addonPath)) {
+    throw new Error(`postcss-go: native addon output missing: ${addonPath}`);
+  }
+
+  const directories = [resolve(repoRoot, 'packages/postcss-go'), nativePackageDir];
   for (const directory of directories) {
     run(pnpm, ['--dir', directory, 'pack', '--pack-destination', staging]);
   }
@@ -237,19 +267,37 @@ try {
     return resolve(staging, `${pkg.name.replace('@', '').replace('/', '-')}-${pkg.version}.tgz`);
   });
 
-  writeFileSync(
-    resolve(staging, 'package.json'),
-    `${JSON.stringify({ name: 'native-pack-staging', private: true }, null, 2)}\n`,
-  );
-  run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs], {
-    cwd: staging,
-  });
-
-  const installedEntry = pathToFileURL(
-    resolve(staging, 'node_modules/@postcss-go/core/dist/index.js'),
-  ).href;
-  await smoke(installedEntry, staging);
-  console.log(`postcss-go: native package smoke passed for ${process.platform}-${process.arch}`);
+  if (tuple !== hostTuple) {
+    if (!tuple.startsWith('darwin-') || !hostTuple.startsWith('darwin-')) {
+      throw new Error(`postcss-go: cannot smoke ${tuple} on ${hostTuple}`);
+    }
+    // npm refuses to install a package whose cpu field does not match the host.
+    const extractDir = resolve(staging, 'extracted-native');
+    mkdirSync(extractDir, { recursive: true });
+    run('tar', ['-xzf', tarballs[1], '-C', extractDir]);
+    const packedAddon = resolve(extractDir, 'package', `postcss-go.${tuple}.node`);
+    if (!existsSync(packedAddon)) {
+      throw new Error(`postcss-go: packed native addon missing: ${packedAddon}`);
+    }
+    assertDarwinAddonArch(addonPath, tuple);
+    assertDarwinAddonArch(packedAddon, tuple);
+    console.log(
+      `postcss-go: native package cross-compile check passed for ${tuple} on ${hostTuple}`,
+    );
+  } else {
+    writeFileSync(
+      resolve(staging, 'package.json'),
+      `${JSON.stringify({ name: 'native-pack-staging', private: true }, null, 2)}\n`,
+    );
+    run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs], {
+      cwd: staging,
+    });
+    const installedEntry = pathToFileURL(
+      resolve(staging, 'node_modules/@postcss-go/core/dist/index.js'),
+    ).href;
+    await smoke(installedEntry, staging);
+    console.log(`postcss-go: native package smoke passed for ${process.platform}-${process.arch}`);
+  }
 } finally {
   removeStaging(staging);
 }
